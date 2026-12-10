@@ -246,8 +246,8 @@ function vRes(){
    <section class="card"><div class="scroll"><table><thead><tr><th>Avd</th><th>Areal ha</th><th>Ägosl</th><th>Hkl</th><th>SI</th><th>Ålder</th><th>m³sk/ha</th><th>m³sk tot</th><th style="text-align:left">Trädsl %</th><th style="text-align:left">Dgv</th><th style="text-align:left">Höjd</th><th style="text-align:left">Åtgärd / anm</th></tr></thead><tbody>${rader||'<tr><td colspan="12" class="mut">Inga avdelningar</td></tr>'}</tbody></table></div>
    <p class="mut">! = data saknas. Volym = medel av ytor med volym (som i Excel-mallen). Dgv = volymvägd medeldiameter.</p></section>
    <section class="card noprint"><h2>Till BM-win</h2>${(()=>{const d=bmData(); return d.fel.length?`<div class="msgs">${d.fel.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:'';})()}
-    <p class="mut">Körningsnummer: ${esc(S.objekt.bmNr||'inte angivet (Inställningar)')}. Avdelningsfilen innehåller fältuppgifterna. Huvudfilen innehåller objektuppgifter och standardvärden för prislistor och kalkylräntor.</p>
-    <div class="row"><button class="pri" data-act="bmA">Avdelningsfil (.00A)</button><button data-act="bmE">Huvudfil (.00E)</button></div></section>
+    <p class="mut">Körningsnummer: ${esc((tolkaKorning(S.objekt.bmNr)||{}).visa||'inte angivet (Inställningar)')}. Avdelningsfilen innehåller fältuppgifterna. Huvudfilen innehåller objektuppgifter och standardvärden för prislistor och kalkylräntor.</p>
+    <div class="row"><button class="pri" data-act="bmZip">Alla BM-filer (zip)</button><button data-act="bmA">Bara avdelningsfil (.00A)</button><button data-act="bmE">Bara huvudfil (.00E)</button></div><p class="mut">Zip-filen innehåller D- och M-filerna (.00A och .00E) för körningen. Packa upp dem i BM-win:s datamapp, där körningarna ligger. Då visas körningen i BM-win under Välj körningsnummer. Använd ett körningsnummer som inte redan finns i BM-win.</p></section>
    <section class="card noprint"><h2>Exportera</h2><div class="row">
     <button class="pri" data-act="csvAvd">Avdelningar (CSV)</button><button data-act="csvYtor">Ytdata (CSV)</button><button data-act="skrivut">Skriv ut / PDF</button></div>
     <p class="mut">CSV-filerna öppnas direkt i svenskt Excel (semikolon, decimalkomma).</p></section>`;
@@ -261,7 +261,7 @@ function vInst(){
    <section class="card"><h2>Trädslag som redovisas separat i BM</h2><p class="mut" style="margin-top:-4px">Tall och gran redovisas alltid separat. Trädslag utan bock läggs ihop med Löv (L) vid export. BM tar högst 4 trädslag per avdelning. Finns det fler läggs de minsta lövslagen i Löv.</p>
    <div class="row">${['B','C','E','F'].map(x=>`<label style="display:flex;align-items:center;gap:6px;font-size:16px;color:var(--ink);min-height:44px;margin-right:10px"><input type="checkbox" style="width:22px;min-height:22px" data-separat="${x}" ${(S.separat||{})[x]?'checked':''}>${esc(ARTNAMN[x])} (${x})</label>`).join('')}</div></section>
    <section class="card"><h2>BM-win</h2><div class="grid">
-    <div><label for="o-bmNr">Körningsnummer (7 siffror)</label><input id="o-bmNr" data-o="bmNr" value="${esc(S.objekt.bmNr)}" inputmode="numeric" placeholder="t.ex. 1460002"></div>
+    <div><label for="o-bmNr">Körningsnummer (som i BM-win)</label><input id="o-bmNr" data-o="bmNr" value="${esc(S.objekt.bmNr)}" placeholder="t.ex. 14-6-0002/00"><div class="mut" id="bmNr-tolk" style="font-size:13px">${esc(korningText(S.objekt.bmNr))}</div></div>
     <div><label for="o-lanKod">Länsbokstav</label><input id="o-lanKod" data-o="lanKod" value="${esc(S.objekt.lanKod)}" placeholder="sätts av länet"></div>
     <div><label for="o-lansdel">Länsdel</label><input id="o-lansdel" data-o="lansdel" value="${esc(S.objekt.lansdel)}" inputmode="numeric"></div>
     <div><label for="o-kartunderlag">Kartunderlag</label><input id="o-kartunderlag" data-o="kartunderlag" value="${esc(S.objekt.kartunderlag)}"></div>
@@ -272,8 +272,10 @@ function vInst(){
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><div id="bilder" class="mut">Läser…</div></section>
    <section class="card"><h2>Nytt objekt</h2><p class="mut" style="margin-top:-4px">Raderar alla avdelningar och ytor i appen. Spara en säkerhetskopia först.</p>${bekrKnapp('rensa','Rensa allt')}</section>
-   <p class="mut">Fältstöd v13 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v15 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
+
+function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
 
 // ==== LÄN OCH KOMMUN ====
 const ALLA_KOMMUNER = LAN.flatMap(l=>l[2].map(k=>[k,l])).sort((x,y)=>x[0].localeCompare(y[0],'sv'));
@@ -293,7 +295,7 @@ function sattLan(l){ const o=S.objekt; o.lan = l ? l[1] : ''; o.lanKod = l ? l[0
 // ==== HJÄLP ====
 function vHjalp(){
   const st=(t,inner,open)=>`<details class="card hjalp" ${open?'open':''}><summary>${t}</summary>${inner}</details>`;
-  return `<section class="card"><h2>Så använder du Fältstöd</h2><p class="mut" style="margin:0">Appen ersätter Excel-mallen för relaskopinventering. Allt du skriver sparas direkt i telefonen och fungerar utan täckning. Tryck på en rubrik för att läsa mer.</p><div class="row noprint" style="margin-top:10px"><a class="knapp" href="instruktion.pdf" target="_blank" rel="noopener">Instruktion som PDF</a></div></section>
+  return `<section class="card"><h2>Så använder du Fältstöd</h2><p class="mut" style="margin:0">Appen ersätter Excel-mallen för relaskopinventering. Allt du skriver sparas direkt i telefonen och fungerar utan täckning. Tryck på en rubrik för att läsa mer.</p><div class="row noprint" style="margin-top:10px"><button data-act="pdf">Instruktion som PDF</button></div></section>
   ${st('1. Installera appen (gör detta först)',`
    <p><b>iPhone och iPad:</b> Öppna länken i <b>Safari</b>. Tryck på dela-knappen (fyrkant med pil uppåt) och välj <b>Lägg till på hemskärmen</b>. Öppna sedan alltid appen från ikonen på hemskärmen.</p>
    <p><b>Android:</b> Öppna länken i Chrome. Tryck på menyn (tre prickar) och välj <b>Installera app</b> eller <b>Lägg till på startskärmen</b>.</p>
@@ -327,8 +329,8 @@ function vHjalp(){
    <p><b>Återställa:</b> under Inställningar → <b>Läs in säkerhetskopia</b> väljer du kopian (.json). Under <b>Återställ tidigare version</b> finns också appens egna automatiska versioner om något har gått fel.</p>`)}
   ${st('7. Resultat och export till BM-win',`
    <ol><li>Fliken <b>Resultat</b> visar fältuppgifterna för hela objektet, som BM:s rapport R10.</li>
-   <li>Fyll i <b>körningsnummer</b> (7 siffror) under Inställningar → BM-win. Länsbokstaven sätts av länet du valt.</li>
-   <li>Tryck <b>Avdelningsfil (.00A)</b> och <b>Huvudfil (.00E)</b> under Resultat → Till BM-win. Spara båda filerna i BM-win:s datamapp och öppna körningen i BM-win.</li>
+   <li>Fyll i <b>körningsnummer</b> under Inställningar → BM-win, skrivet som i BM-win (till exempel 14-6-0002/00). Använd ett nummer som inte redan finns i BM-win. Länsbokstaven sätts av länet du valt.</li>
+   <li>Tryck <b>Alla BM-filer (zip)</b> under Resultat → Till BM-win och skicka zip-filen till datorn, till exempel via e-post eller OneDrive.</li><li>Packa upp filerna i <b>BM-win:s datamapp</b>, samma mapp som dina andra körningar ligger i (filer som D1460001.00A). Då visas körningen i BM-win under <b>Välj körningsnummer</b>.</li>
    <li>Röda meddelanden ovanför knapparna visar vad som saknas, till exempel areal eller ålder.</li>
    <li>CSV-filerna öppnas i Excel, och <b>Skriv ut / PDF</b> ger en utskrift av fältuppgifterna.</li></ol>`)}
   ${st('Bra att veta',`
@@ -444,10 +446,23 @@ function bmData(){
 }
 function latin1(text){ const b=new Uint8Array(text.length); for(let i=0;i<text.length;i++){ const c=text.charCodeAt(i); b[i]= c<256 ? c : 63; } return b; }
 function bmExport(del){
-  const nr=String(S.objekt.bmNr||'').replace(/\D/g,'');
-  if (nr.length!==7){ toast('Ange BM-körningsnummer (7 siffror) under Inställningar först.'); return; }
-  const d=bmData(), text = del==='A' ? d.rader.join('\r\n')+'\r\n' : bmHuvud(Object.assign({},S.objekt,{bmNr:nr}), d.tot)+'\r\n';
-  sparaFil('D'+nr+'.00'+del, [latin1(text)], 'application/octet-stream');
+  const k=tolkaKorning(S.objekt.bmNr);
+  if (!k){ toast('Ange körningsnummer som i BM-win, t.ex. 14-6-0002/00, under Inställningar först.'); return; }
+  const d=bmData(), o=Object.assign({},S.objekt,{bmNr:k.nr, bmVer:k.ver});
+  const A=latin1(d.rader.join('\r\n')+'\r\n'), E=latin1(bmHuvud(o, d.tot)+'\r\n'), ext='.'+k.ver;
+  if (del==='zip') sparaFil('BM_'+k.nr+'_'+k.ver+'.zip', zipFiler([['D'+k.nr+ext+'A',A],['D'+k.nr+ext+'E',E],['M'+k.nr+ext+'A',A],['M'+k.nr+ext+'E',E]]), 'application/zip');
+  else sparaFil('D'+k.nr+ext+del, [del==='A'?A:E], 'application/octet-stream');
+}
+
+// PDF:en hämtas (från cachen utan nät). På iPhone/iPad öppnas delningsmenyn, där den kan visas, sparas i Filer eller skrivas ut.
+async function oppnaPdf(){
+  let r=null; try{ r = await fetch('instruktion.pdf'); }catch(e){}
+  if (!r || !r.ok || !(r.headers.get('content-type')||'').includes('pdf')) { toast('PDF:en kunde inte hämtas. Öppna appen med nät en gång och försök igen.'); return; }
+  const blob = await r.blob();
+  if (IOS) return sparaFil('Faltstod-instruktion.pdf', [blob], 'application/pdf');
+  const url = URL.createObjectURL(blob), w = window.open(url, '_blank');
+  if (!w) sparaFil('Faltstod-instruktion.pdf', [blob], 'application/pdf');
+  setTimeout(()=>URL.revokeObjectURL(url), 60000);
 }
 
 function kopiaKlar(){ S.senastKopia = Math.max(Date.now(), S.savedAt||0); sparaNu(true); if(vy.sida!=='avd') rita(); }
@@ -538,6 +553,7 @@ document.addEventListener('input', e=>{
     const ks=document.getElementById('o-kommun'); if(ks) ks.innerHTML=kommunOpt(S.objekt); }
   else if (t.dataset.o){ S.objekt[t.dataset.o]=t.value; if(t.dataset.o==='fastighet') $('#titel').textContent=t.value||'Fältstöd';
     if (t.dataset.o==='kommun' && t.value && !lanFor(S.objekt)){ const m=ALLA_KOMMUNER.find(x=>x[0]===t.value); if(m){ sattLan(m[1]); const ls=document.getElementById('o-lan'); if(ls) ls.innerHTML=lanOpt(S.objekt); const ks=document.getElementById('o-kommun'); if(ks) ks.innerHTML=kommunOpt(S.objekt); } }
+    if (t.dataset.o==='bmNr'){ const el=document.getElementById('bmNr-tolk'); if(el) el.textContent=korningText(t.value); }
     if (t.dataset.o==='lanKod'){ const l=lanFor(S.objekt); if(l) S.objekt.lan=l[1]; } }
   else if (t.dataset.a && a){ a[t.dataset.a]=t.value; if(t.dataset.a==='nr') $('#undertitel').textContent='Avdelning '+(t.value||'?'); if(t.dataset.rerender!==undefined){ spara(); return rita(); } uppdAvd(); }
   else if (t.dataset.y && a){ const y=a.ytor[vy.yta]; if(t.dataset.art){ y[t.dataset.y]=y[t.dataset.y]||{}; y[t.dataset.y][t.dataset.art]=t.value.trim(); } else y[t.dataset.y]=t.value; uppdAvd(); }
@@ -580,6 +596,8 @@ document.addEventListener('click', e=>{
     case 'taBortAvd': if(tidigare==='taBortAvd'){ bild('Före borttagning av avd '+(a.nr||'')); S.avd=S.avd.filter(x=>x!==a); vy={sida:'start',avd:null,yta:0,bekr:null}; toast('Avdelningen är borttagen.'); } break;
     case 'rensa': if(tidigare==='rensa'){ bild('Före Rensa allt'); const fk=S.fk, ak=S.aktiva; S=standard(); S.fk=fk; S.aktiva=ak; vy={sida:'start',avd:null,yta:0,bekr:null}; toast('Allt är rensat.'); } break;
     case 'bmA': return bmExport('A');
+    case 'bmZip': return bmExport('zip');
+    case 'pdf': return oppnaPdf();
     case 'bmE': return bmExport('E');
     case 'csvAvd': return csvAvd();
     case 'csvYtor': return csvYtor();

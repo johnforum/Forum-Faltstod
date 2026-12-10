@@ -98,7 +98,7 @@ function bmRad(b){
 const BM_MALL_E = 'O 30626;O 10825;O 10825;100 ;100 ;0   ;40  ;0   ;40  ;40  ;80  ;80  ;80  ;0000;200 ;40  ;50  ;20 ;0  ;15 ;180;33 ;50 ;80 ;5   ;0   ;0000;0000;0   ;0   ;0;2,03;2,10;2,60;100 ;1;100;100;98 ;100;100;98 ;100;100;98 ;100;100;98 ;100;100;100;100;100;100;100;100;100;100;100;98 ;100;100;98 ;100;100;98 ;110;110;110;100;100;100;100;110;110;110;001;110;115;115;115;1;0;0   ;O 10825;110;100;100;98 ;100;100;100;100;100;100;100;100;100;100;100;100;80  ;0   ;0   ;0   ;0   ;100;100;100;100;';
 // D<nr>.00E: objektets huvud. Värderingsparametrarna (prislistor m.m.) tas från mallen.
 function bmHuvud(o, totAreal){
-  const h = [String(o.bmNr||'').padStart(7,'0')+'00', fyll(o.kartunderlag||'Ortofoto',30), fyll(o.lanKod||'',2), o.lansdel||'1',
+  const h = [String(o.bmNr||'').padStart(7,'0')+(o.bmVer||'00'), fyll(o.kartunderlag||'Ortofoto',30), fyll(o.lanKod||'',2), o.lansdel||'1',
     fyll(o.fastighet,30), fyll(o.forsamling,30), fyll(o.kommun,30), fyll(o.varderare,30), fyll(o.vardtidp||o.faltarbete,10),
     fyll(Number(totAreal||0).toFixed(2).replace('.',','),10), fyll(o.faltarbete,21)];
   return h.join(';')+';'+(o.bmMallE||BM_MALL_E);
@@ -194,3 +194,32 @@ const LAN = [
  ['BD','Norrbottens län',['Arjeplog','Arvidsjaur','Boden','Gällivare','Haparanda','Jokkmokk','Kalix','Kiruna','Luleå','Pajala','Piteå','Älvsbyn','Överkalix','Övertorneå']]
 ];
 if (typeof module!=='undefined') Object.assign(module.exports, {LAN});
+
+// Körningsnummer som i BM-win: "14-6-0001/00" (län-länsdel-löpnr/version) eller "1460001".
+function tolkaKorning(t){
+  const s=String(t||''), [fore,efter]=s.split('/'), d=fore.replace(/\D/g,'');
+  let nr, ver;
+  if (efter!==undefined){ nr=d; ver=efter.replace(/\D/g,''); }
+  else if (d.length===9){ nr=d.slice(0,7); ver=d.slice(7); }
+  else { nr=d; ver='00'; }
+  ver = ver.padStart(2,'0');
+  if (nr.length!==7 || ver.length!==2) return null;
+  return {nr, ver, visa:`${nr.slice(0,2)}-${nr[2]}-${nr.slice(3)}/${ver}`, fil:nr, ext:ver};
+}
+// Enkel zip (utan komprimering) så att alla BM-filer kan sparas som en fil.
+function zipFiler(filer){
+  const crcT=[]; for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; crcT[n]=c>>>0; }
+  const crc=b=>{ let c=0xFFFFFFFF; for(const x of b) c=crcT[(c^x)&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; };
+  const d=new Date(), tid=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1), dat=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  const delar=[], central=[]; let off=0;
+  const u16=(a,v)=>a.push(v&255,(v>>8)&255), u32=(a,v)=>a.push(v&255,(v>>8)&255,(v>>16)&255,(v>>>24)&255);
+  for (const [namn,data] of filer){
+    const nb=[...namn].map(c=>c.charCodeAt(0)&255), c=crc(data), h=[];
+    u32(h,0x04034b50); u16(h,20); u16(h,0); u16(h,0); u16(h,tid); u16(h,dat); u32(h,c); u32(h,data.length); u32(h,data.length); u16(h,nb.length); u16(h,0); h.push(...nb);
+    const ce=[]; u32(ce,0x02014b50); u16(ce,20); u16(ce,20); u16(ce,0); u16(ce,0); u16(ce,tid); u16(ce,dat); u32(ce,c); u32(ce,data.length); u32(ce,data.length); u16(ce,nb.length); u16(ce,0); u16(ce,0); u16(ce,0); u16(ce,0); u32(ce,0); u32(ce,off); ce.push(...nb);
+    delar.push(new Uint8Array(h), data); central.push(...ce); off += h.length + data.length;
+  }
+  const e=[]; u32(e,0x06054b50); u16(e,0); u16(e,0); u16(e,filer.length); u16(e,filer.length); u32(e,central.length); u32(e,off); u16(e,0);
+  return [...delar, new Uint8Array(central), new Uint8Array(e)];
+}
+if (typeof module!=='undefined') Object.assign(module.exports, {tolkaKorning, zipFiler});
