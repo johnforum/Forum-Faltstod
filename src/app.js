@@ -95,7 +95,7 @@ function heltal100(andel){
 }
 const arSkog = a => SKOGSKODER.includes(a.agoslag);
 const agNamn = k => BM_AGOSLAG[k] || k || '';
-function res(a){ const r = beraknaAvd(a, S.fk); const m=a.man||{};
+function res(a){ const r = beraknaAvd(a, S.fk); const m=a.man||{}; r.siYtor = r.si;
   if (tal(m.volym)!=='') r.volym=tal(m.volym); if (tal(m.alder)!=='') r.alder=tal(m.alder); if (tal(m.si)!=='') r.si=tal(m.si);
   if (ARTER.some(x=>tal((m.andel||{})[x])!=='')) ARTER.forEach(x=>{ const v=tal(m.andel[x]); r.andel[x]= v===''||v===0 ? null : v; });
   ARTER.forEach(x=>{ const v=tal((m.dgv||{})[x]); if(v!=='') r.diam[x]=v; });
@@ -114,6 +114,7 @@ function varning(falt, v){
 }
 
 // ==== VYER ====
+let ritaNyckel='';
 function rita(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.go===vy.sida || (vy.sida==='avd'&&b.dataset.go==='start')));
   $('#titel').textContent = S.objekt.fastighet || 'Fältstöd';
@@ -126,7 +127,9 @@ function rita(){
   else if (vy.sida==='inst') { m.innerHTML = vInst(); ritaBilder(); }
   else if (vy.sida==='hjalp') m.innerHTML = vHjalp();
   else { vy.sida='start'; return rita(); }
-  window.scrollTo(0,0);
+  const nyckel = vy.sida+'|'+(vy.sida==='avd'?vy.avd:'');
+  if (nyckel!==ritaNyckel) window.scrollTo(0,0);
+  ritaNyckel = nyckel;
 }
 
 function vStart(){
@@ -151,13 +154,14 @@ function vStart(){
 function vAvd(){
   const a=getAvd();
   const opt=(lista,v)=>lista.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
-  let h = `<section class="card"><div class="grid">
+  let h = `<section class="card" id="steg-avd"><h2>1. Avdelning</h2><div class="grid">
     <div><label for="a-nr">Avd nr</label><input id="a-nr" data-a="nr" value="${esc(a.nr)}" inputmode="numeric"></div>
     <div><label for="a-areal">Areal (ha)</label><input id="a-areal" data-a="areal" data-tal value="${esc(a.areal)}" inputmode="decimal"></div>
     <div><label for="a-agoslag">Ägoslag</label><select id="a-agoslag" data-a="agoslag" data-rerender>${Object.entries(BM_AGOSLAG).map(([k,t])=>`<option value="${k}" ${k===a.agoslag?'selected':''}>${esc(t)} (${k})</option>`).join('')}</select></div>`;
   if (arSkog(a)) h += `
-    <div><label for="a-hkl">Huggningsklass</label><select id="a-hkl" data-a="hkl">${HKL.map(k=>`<option value="${k}" ${k===a.hkl?'selected':''}>${k?esc(k+' – '+HKLTEXT[k]):''}</option>`).join('')}</select></div>
-    <div><label for="a-siArt">SI-trädslag</label><select id="a-siArt" data-a="siArt">${opt(['T','G','B','L','C','E','F'],a.siArt)}</select></div>
+    <div><label for="a-hkl">Huggningsklass</label><select id="a-hkl" data-a="hkl">${HKL.map(k=>`<option value="${k}" ${k===a.hkl?'selected':''}>${k?esc(k+' – '+HKLTEXT[k]):''}</option>`).join('')}</select></div>`;
+  h += `</div><details class="fler" ${arSkog(a)?'':'open'}><summary>${arSkog(a)?'BM-uppgifter, åtgärd och anteckning':'Anmärkning och anteckning'}</summary><div class="grid">`;
+  if (arSkog(a)) h += `
     <div><label for="a-terrang">Avstånd terrängtr. (100 m)</label><input id="a-terrang" data-a="terrang" value="${esc(a.terrang)}" inputmode="numeric"></div>
     <div><label for="a-terrKostn">Kostnadsjust. terrängtr.</label><input id="a-terrKostn" data-a="terrKostn" value="${esc(a.terrKostn??'')}" inputmode="numeric"></div>
     <div><label for="a-hkJust">Huggn.kostn. just. (%)</label><input id="a-hkJust" data-a="hkJust" value="${esc(a.hkJust)}" inputmode="numeric"></div>
@@ -166,20 +170,20 @@ function vAvd(){
     <div class="wide"><label for="a-atgard">Skogsvård / åtgärd (fritext)</label><input id="a-atgard" data-a="atgard" value="${esc(a.atgard)}" placeholder="t.ex. Röjning"></div>`;
   h += `<div class="wide"><label for="a-anmKoder">Anmärkningskoder till BM (högst 5, mellanslag emellan)</label><input id="a-anmKoder" data-a="anmKoder" value="${esc(a.anmKoder)}" inputmode="numeric" placeholder="t.ex. 28 152 24"><div class="mut" style="font-size:13px;margin-top:3px">${ANMKODER}</div></div>
   <div class="wide"><label for="a-anm">Anteckning (fritext, följer inte med till BM)</label><input id="a-anm" data-a="anm" value="${esc(a.anm)}"></div></div></section>`;
+  h = h.replace(/<\/div><\/section>$/,'</div></details></section>');
   if (!arSkog(a)) return h + `<p class="mut">Ingen provyteinventering för ägoslaget ${esc(agNamn(a.agoslag))}. Bara areal och anmärkning sparas.</p>` + avdKnappar();
-  h += `<section class="card" id="resultat"></section>`;
   const m=a.man||{}, harMan=Object.values(m).some(v=>typeof v==='object'?Object.values(v).some(x=>x!==''):v!=='');
-  h += vSiForslag(a);
-  h += `<details class="card" ${harMan?'open':''}><summary style="font-weight:600;min-height:32px;cursor:pointer">Ange beståndsdata manuellt${harMan?' (används)':''}</summary>
+  let man = `<details class="card" ${harMan?'open':''}><summary style="font-weight:600;min-height:32px;cursor:pointer">Ange beståndsdata manuellt${harMan?' (används)':''}</summary>
    <p class="mut">Ifyllda värden ersätter det som räknas fram från provytorna, t.ex. för ungskog eller okulär skattning.</p>
    <div class="grid"><div><label for="m-volym">Volym m³sk/ha</label><input id="m-volym" data-m="volym" value="${esc(m.volym??'')}" inputmode="decimal"></div>
    <div><label for="m-alder">Ålder</label><input id="m-alder" data-m="alder" value="${esc(m.alder??'')}" inputmode="numeric"></div>
-   <div><label for="m-si">SI (m)</label><input id="m-si" data-m="si" value="${esc(m.si??'')}" inputmode="decimal"></div></div>
+</div>
    <div class="scroll" style="margin-top:8px"><table class="plot"><thead><tr><th>Trädslag</th><th>Andel %</th><th>Dgv cm</th></tr></thead><tbody>${BM_ORDNING.map(x=>`<tr><td>${esc(ARTNAMN[x])}</td><td><input aria-label="${esc(ARTNAMN[x])} andel" data-m="andel" data-art="${x}" value="${esc((m.andel||{})[x]??'')}" inputmode="numeric"></td><td><input aria-label="${esc(ARTNAMN[x])} dgv" data-m="dgv" data-art="${x}" value="${esc((m.dgv||{})[x]??'')}" inputmode="numeric"></td></tr>`).join('')}</tbody></table></div></details>`;
   // Provytor
   const n=a.ytor.length; if (vy.yta>=n) vy.yta=Math.max(0,n-1);
   const y=a.ytor[vy.yta];
-  h += `<section class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Provytor</h2><button data-act="nyYta" class="pri">+ Ny yta</button></div>
+  h += `<div class="steg" role="navigation" aria-label="Hoppa till"><button data-hopp="steg-avd">1 Avd</button><button data-hopp="steg-ytor">2 Ytor</button><button data-hopp="steg-si">3 SI</button><button data-hopp="resultat">4 Bestånd</button></div>`;
+  h += `<section class="card" id="steg-ytor"><div class="row" style="justify-content:space-between"><h2 style="margin:0">2. Provytor</h2><button data-act="nyYta" class="pri">+ Ny yta</button></div>
   <div class="chips" id="chips" style="margin-top:10px">${a.ytor.map((yy,i)=>`<button data-yta="${i}" class="${i===vy.yta?'on':''}">${i+1}</button>`).join('')}</div>`;
   if (y){
     h += `<h3>Yta ${vy.yta+1}</h3><div class="scroll"><table class="plot"><thead><tr><th>Trädslag</th><th>Grundyta<br>m²/ha</th><th>Höjd<br>m</th><th>Diam.<br>cm</th></tr></thead><tbody>`;
@@ -200,6 +204,7 @@ function vAvd(){
         <button data-act="nastaYta">${vy.yta===n-1?'+ Ny yta':'Nästa ›'}</button></div>`;
   } else h += `<p class="mut">Inga ytor ännu.</p>`;
   h += `</section>`;
+  h += vSiForslag(a) + `<section class="card" id="resultat"></section>` + man;
   return h + avdKnappar();
 }
 const avdKnappar = () => `<div class="row noprint" style="margin:8px 0 20px">${bekrKnapp('taBortAvd','Ta bort avdelningen')}</div>`;
@@ -210,7 +215,7 @@ function uppdAvd(){
   const a=getAvd(); if(!a||!arSkog(a)) return;
   const r=res(a), box=$('#resultat'); if(!box) return;
   const arts=arterMedData(r);
-  box.innerHTML = `<div class="big"><div><span class="v">${fmt(r.volym)}</span> <span class="u">m³sk/ha</span></div><div><span class="v" style="font-size:28px">${fmt(r.tot)}</span> <span class="u">m³sk totalt</span></div></div>
+  box.innerHTML = `<h2>4. Beståndet</h2><div class="big"><div><span class="v">${fmt(r.volym)}</span> <span class="u">m³sk/ha</span></div><div><span class="v" style="font-size:28px">${fmt(r.tot)}</span> <span class="u">m³sk totalt</span></div></div>
    <div class="bar" role="img" aria-label="Trädslagsfördelning">${arts.map(x=>`<span style="width:${r.andel[x]}%;background:var(--${x})"></span>`).join('')}</div>
    <div class="legend">${arts.map(x=>`<span><i style="background:var(--${x})"></i>${esc(ARTNAMN[x])} ${r.andel100[x]}%</span>`).join('') || '<span class="mut">Ingen volym ännu</span>'}</div>
    <div class="kv"><div>SI<b>${esc(siText(a,r))||'–'}</b></div><div>Ålder<b>${fmt(r.alder)}</b></div><div>Ytor med volym<b>${r.ytorMedVolym} av ${a.ytor.length}</b></div></div>
@@ -272,7 +277,7 @@ function vInst(){
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><div id="bilder" class="mut">Läser…</div></section>
    <section class="card"><h2>Nytt objekt</h2><p class="mut" style="margin-top:-4px">Raderar alla avdelningar och ytor i appen. Spara en säkerhetskopia först.</p>${bekrKnapp('rensa','Rensa allt')}</section>
-   <p class="mut">Fältstöd v15 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v16 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
@@ -314,13 +319,13 @@ function vHjalp(){
    <ol><li>Fyll i per trädslag: <b>grundyta</b> (m²/ha från relaskopet), <b>höjd</b> (m) och <b>diameter</b> (cm).</li>
    <li>Tryck <b>Nästa ›</b> eller <b>+ Ny yta</b> för nästa provyta. Siffrorna överst visar vilken yta du står på, och du kan trycka på dem för att hoppa tillbaka.</li>
    <li>Ålder och SI kan skrivas in på ytan. Avdelningen får medelvärdet av ytorna.</li>
-   <li>Resultatet (volym/ha, trädslagsandelar, Dgv, medelhöjd) räknas om direkt och visas ovanför provytorna. <b>Data saknas</b> betyder att en yta har grundyta men saknar höjd eller diameter.</li>
+   <li>Sammanställningen (volym/ha, trädslagsandelar, Dgv, medelhöjd) räknas om direkt och visas under <b>4. Beståndet</b>. Knapparna <b>1 Avd · 2 Ytor · 3 SI · 4 Bestånd</b> högst upp tar dig direkt dit. <b>Data saknas</b> betyder att en yta har grundyta men saknar höjd eller diameter.</li>
    <li>Ungskog eller okulär skattning: öppna <b>Ange beståndsdata manuellt</b>. Det du skriver där ersätter de beräknade värdena.</li></ol>`)}
   ${st('5. Få förslag på ståndortsindex (SI)',`
-   <ol><li>Öppna <b>Föreslå SI från höjd och ålder</b> i avdelningen.</li>
+   <ol><li>Rutan <b>3. Ståndortsindex</b> ligger under provytorna i avdelningen.</li>
    <li>Välj trädslag. Fyll i <b>övre höjd</b> (medelhöjden för de grövsta träden) och ålder. Tomma fält fylls med ytornas högsta höjd och avdelningens ålder.</li>
    <li>Tall, gran, ek och bok anges med <b>total ålder</b> och ger SI vid 100 år. Björk anges med <b>brösthöjdsålder</b> (årsringar i brösthöjd) och ger SI vid 50 år. Asp och al ger SI vid 50 år.</li>
-   <li>Tryck <b>Använd</b> för att föra över förslaget till avdelningen. Det är ett förslag, och din bedömning i fält gäller.</li></ol>`)}
+   <li>Tryck <b>Använd</b> för att föra över förslaget till fältet <b>Avdelningens SI</b>. Lägger du till fler ytor räknas förslaget om, och du kan trycka Använd igen eller skriva in ett eget värde. Töm fältet för att använda medel av ytornas SI.</li></ol>`)}
   ${st('6. Skicka säkerhetskopia (varje dag)',`
    <p>Allt sparas automatiskt i enheten, men om telefonen tappas bort finns datan bara där. <b>Skicka därför en kopia minst en gång per dag</b> när du har täckning.</p>
    <ol><li>Tryck <b>Dela kopia</b> (gul ruta på startsidan, eller under Inställningar).</li>
@@ -355,13 +360,18 @@ function siIndata(a){
 }
 function vSiForslag(a){
   const d = siIndata(a), reg = S.siRegion||'S';
-  return `<details class="card"><summary style="font-weight:600;min-height:32px;cursor:pointer">Föreslå SI från höjd och ålder</summary>
-   <p class="mut">Ange <b>övre höjd</b>, dvs. medelhöjden för de 100 grövsta träden per hektar, och ålder. Tomma fält fylls med högsta ytmedelhöjd för trädslaget och beräknad ålder. Övre höjd är oftast något högre än så. Tall och gran ger SI vid 100 år (H100), björk, asp och al vid 50 år (H50), ek och bok vid 100 år.</p>
+  const m=a.man||{}, r0=res(a);
+  return `<section class="card" id="steg-si"><h2>3. Ståndortsindex (SI)</h2>
+   <div class="grid"><div><label for="a-siArt">SI-trädslag</label><select id="a-siArt" data-a="siArt">${['T','G','B','L','C','E','F'].map(x=>`<option ${x===a.siArt?'selected':''}>${x}</option>`).join('')}</select></div>
+   <div><label for="m-si">Avdelningens SI (m)</label><input id="m-si" data-m="si" value="${esc(m.si??'')}" inputmode="decimal" placeholder="${esc(r0.siYtor!=null?fmt(r0.siYtor):'')}"></div></div>
+   <p class="mut" id="si-kalla" style="margin:6px 0 12px"></p>
+   <h3 style="margin:8px 0 4px">Förslag från övre höjd och ålder</h3>
+   <p class="mut" style="margin-top:0">Övre höjd = medelhöjden för de 100 grövsta träden per hektar. Tomma fält fylls från ytorna. Tall, gran, ek och bok ger SI vid 100 år, björk, asp och al vid 50 år.</p>
    <div class="grid"><div><label for="si-art">Trädslag</label><select id="si-art" data-si="art">${SI_ARTER.map(([k,n])=>`<option value="${k}" ${d.art===k?'selected':''}>${n}</option>`).join('')}</select></div>
    <div><label for="si-h">Övre höjd (m)</label><input id="si-h" data-si="h" value="${esc(d.h)}" placeholder="${esc(d.hFor)}" inputmode="decimal"></div>
    <div><label for="si-alder" id="si-alder-lbl">${d.bh?'Brösthöjdsålder (år)':'Total ålder (år)'}</label><input id="si-alder" data-si="alder" value="${esc(d.alder)}" placeholder="${esc(d.alderFor)}" inputmode="numeric"></div>
    <div id="si-reg-ruta"><label for="si-reg">Kurvor för tall/gran</label><select id="si-reg" data-sireg><option value="S" ${reg==='S'?'selected':''}>Hägglund, södra Sv.</option><option value="N" ${reg==='N'?'selected':''}>Hägglund, norra Sv.</option><option value="2013" ${reg==='2013'?'selected':''}>SLU 2013 (nya kurvor)</option></select></div></div>
-   <div id="si-ut" style="margin-top:10px"></div></details>`;
+   <div id="si-ut" style="margin-top:10px"></div></section>`;
 }
 function siBerakna(art, h, al, reg){
   if ((art==='T'||art==='G') && reg!=='2013'){
@@ -374,12 +384,16 @@ function siBerakna(art, h, al, reg){
 function uppdSi(){
   const a=getAvd(), ut=document.getElementById('si-ut'); if(!a||!ut) return;
   const d=siIndata(a), h = d.h!==''?d.h:d.hFor, al = d.alder!==''?d.alder:d.alderFor;
+  const rr0=res(a), msi=tal((a.man||{}).si), kalla=document.getElementById('si-kalla'), msiEl=document.getElementById('m-si');
+  if (msiEl){ msiEl.placeholder = rr0.siYtor!=null ? fmt(rr0.siYtor) : ''; }
+  if (kalla) kalla.textContent = msi!=='' ? `SI ${a.siArt||''}${fmt(msi)} används. Du kan ändra värdet när som helst${rr0.siYtor!=null?', eller tömma fältet för att använda medel av ytornas SI ('+fmt(rr0.siYtor)+')':''}.`
+    : rr0.siYtor!=null ? `Medel av SI på ytorna (${fmt(rr0.siYtor)}) används. Skriv in ett värde eller använd förslaget nedan för att ändra.` : 'Inget SI ännu. Skriv in ett värde eller använd förslaget nedan.';
   const ph=document.getElementById('si-h'), pa=document.getElementById('si-alder'), lb=document.getElementById('si-alder-lbl'), rr=document.getElementById('si-reg-ruta');
   if(ph) ph.placeholder=d.hFor; if(pa) pa.placeholder=d.alderFor; if(lb) lb.textContent = d.bh?'Brösthöjdsålder (år)':'Total ålder (år)';
   if(rr) rr.style.display = (d.art==='T'||d.art==='G') ? '' : 'none';
   const r = (h!==''&&al!=='') ? siBerakna(d.art, h, al, S.siRegion||'S') : null;
   if (!r) { ut.innerHTML = `<p class="mut">Ange övre höjd (minst 2 m) och ${d.bh?'brösthöjdsålder, dvs. årsringar i brösthöjd,':'total ålder'} (minst 8 år).</p>`; return; }
-  const si = Math.round(r.si), kod = r.kod + si, namn = (SI_ARTER.find(x=>x[0]===d.art)||[])[1]||'';
+  const si = Math.round(r.si), kod = r.kod + si, nuv = msi!=='' ? Math.round(msi) : (rr0.siYtor!=null?Math.round(rr0.siYtor):null), sammaSom = nuv===si && (a.siArt||'')===r.kod, namn = (SI_ARTER.find(x=>x[0]===d.art)||[])[1]||'';
   const varn = [];
   if (al>120 || al<15) varn.push('Kurvorna är osäkra vid ålder under 15 eller över 120 år.');
   if (d.art==='bjork' && al<20) varn.push('Björkkurvan är osäker i mycket unga bestånd.');
@@ -387,7 +401,7 @@ function uppdSi(){
   else if (r.ref===50) varn.push(`SI anges som höjd vid 50 år (H50), som i Skogskunskaps kalkylator.`);
   if (r.kod==='L') varn.push(`BM-win har ingen egen kod för ${namn.toLowerCase()}, så det redovisas som L (övrigt löv).`);
   ut.innerHTML = `<div class="big"><div><span class="v">${esc(kod)}</span> <span class="u">förslag (${fmt(r.si,1)} m vid ${r.ref} år, ${esc(fmt(h,1))} m vid ${esc(String(al))} år, ${r.kalla})</span></div></div>${varn.map(v=>`<p class="mut">${esc(v)}</p>`).join('')}
-    <div class="row" style="margin-top:8px"><button class="pri" data-act="siAnvand" data-sival="${si}" data-siart="${r.kod}">Använd ${esc(kod)}</button></div>`;
+    <div class="row" style="margin-top:8px">${sammaSom?`<span class="mut">✓ ${esc(kod)} används redan.</span>`:`<button class="pri" data-act="siAnvand" data-sival="${si}" data-siart="${r.kod}">Använd ${esc(kod)}${nuv!=null?' (ersätter '+esc((a.siArt||'')+nuv)+')':''}</button>`}</div>`;
 }
 
 // ==== EXPORT ====
@@ -577,6 +591,7 @@ document.addEventListener('change', e=>{
 });
 document.addEventListener('click', e=>{
   const b=e.target.closest('button'); if(!b) return;
+  if (b.dataset.hopp){ const m=document.getElementById(b.dataset.hopp); if(m){ const y=m.getBoundingClientRect().top+window.scrollY-60; window.scrollTo({top:y,behavior:'smooth'}); } return; }
   if (b.dataset.bekr){ vy.bekr=b.dataset.bekr; return rita(); }
   if (b.dataset.bild){ hamtaBilder().then(l=>{ const x=l.find(y=>String(y.id)===b.dataset.bild); if(!x) return; bild('Före återställning').then(()=>{ S=Object.assign(standard(),JSON.parse(x.data)); S.objekt=Object.assign(standard().objekt,S.objekt); sparaNu(); vy={sida:'start',avd:null,yta:0,bekr:null}; rita(); toast('Versionen från '+new Date(x.t).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'})+' är återställd.'); }); }); return; }
   if (b.dataset.go){ vy.sida=b.dataset.go; vy.bekr=null; return rita(); }
