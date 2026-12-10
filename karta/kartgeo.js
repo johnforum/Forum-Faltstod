@@ -111,11 +111,14 @@ function dbfLas(b, cpg){
     rader.push(rad); }
   return {falt, rader};
 }
-// Skriver shapefil: typ 5 (yta) eller 1 (punkt). poster = [{geom, props}], falt = [{namn, typ:'C'|'N', len, dec}]
+// Skriver shapefil: typ 5 (yta), 3 (linje) eller 1 (punkt). poster = [{geom, props}], falt = [{namn, typ:'C'|'N', len, dec}]
 function shpSkriv(poster, typ, falt){
   const delar=[], index=[]; let off=100; const box=[Infinity,Infinity,-Infinity,-Infinity];
   poster.forEach((p,i)=>{ let body;
     if (typ===1){ const [x,y]=p.geom.coordinates; body=new DataView(new ArrayBuffer(20)); body.setInt32(0,1,true); body.setFloat64(4,x,true); body.setFloat64(12,y,true); utvidga(box,[x,y],[x,y]); }
+    else if (typ===3){ const delar2 = p.geom.type==='LineString'?[p.geom.coordinates]:p.geom.coordinates, n=delar2.reduce((s,r)=>s+r.length,0), b=geomBox(p.geom); utvidga(box,[b[0],b[1]],[b[2],b[3]]);
+      body=new DataView(new ArrayBuffer(44+4*delar2.length+16*n)); body.setInt32(0,3,true); [b[0],b[1],b[2],b[3]].forEach((v,j)=>body.setFloat64(4+8*j,v,true)); body.setInt32(36,delar2.length,true); body.setInt32(40,n,true);
+      let k=0; delar2.forEach((r,j)=>{ body.setInt32(44+4*j,k,true); k+=r.length; }); let o=44+4*delar2.length; delar2.flat().forEach(([x,y])=>{ body.setFloat64(o,x,true); body.setFloat64(o+8,y,true); o+=16; }); }
     else { const polys = p.geom.type==='Polygon'?[p.geom.coordinates]:p.geom.coordinates, ringar=[];
       polys.forEach(pp=>pp.forEach((r,k)=>{ let q=r.slice(); if(q.length&&(q[0][0]!==q[q.length-1][0]||q[0][1]!==q[q.length-1][1])) q.push(q[0]); const med=ringAreal(q)>0; if((k===0)!==med) q.reverse(); ringar.push(q); }));
       const n=ringar.reduce((s,r)=>s+r.length,0), b=geomBox(p.geom); utvidga(box,[b[0],b[1]],[b[2],b[3]]);
@@ -196,3 +199,142 @@ async function zipLista(blob){
 const KART = {RES0:4096, OX:-1200000, OY:8500000, TS:256};
 const rutStorlek = z => KART.TS*KART.RES0/Math.pow(2,z);
 if (typeof module!=='undefined') module.exports = Object.assign(module.exports||{}, {tmProj, SWEREF, RT90, tillSweref, tolkaPrj, gissaSystem, ringAreal, geomAreal, iGeom, geomBox, geomKonv, etikettPunkt, shpLas, dbfLas, shpSkriv, dbfSkriv, wkbLas, gpkgGeom, tolkaVarldsfil, zipLista, KART, rutStorlek, PRJ_3006});
+
+// ---- KML (WGS 84, lon,lat) ----
+function kmlLas(text){
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('KML-filen kunde inte läsas');
+  const T=(el,n)=>[...el.getElementsByTagNameNS('*',n)], barn=(el,n)=>[...el.children].filter(c=>c.localName===n);
+  const koord=el=>{ const c=T(el,'coordinates')[0]; return c ? c.textContent.trim().split(/\s+/).map(t=>t.split(',').map(Number)).filter(p=>p.length>=2&&!isNaN(p[0])&&!isNaN(p[1])).map(p=>[p[0],p[1]]) : []; };
+  const poly=el=>{ const yt=T(el,'outerBoundaryIs')[0], inre=T(el,'innerBoundaryIs'); return yt ? [koord(yt), ...inre.map(koord)].filter(r=>r.length>=3) : null; };
+  const obj=[], falt=new Set(['name']);
+  // pcSKOG använder egna objekttyper (<Schema parent="Placemark" name="S_lines_I"/>).
+  const typer=new Set(['Placemark']); T(doc,'Schema').forEach(sc=>{ if(sc.getAttribute('parent')==='Placemark' && sc.getAttribute('name')) typer.add(sc.getAttribute('name')); });
+  const pms=[...typer].flatMap(t=>T(doc,t));
+  for (const pm of pms){
+    const polys=T(pm,'Polygon').map(poly).filter(Boolean), linjer=T(pm,'LineString').map(koord).filter(r=>r.length>1), pkt=T(pm,'Point').map(koord).filter(r=>r.length).map(r=>r[0]);
+    let g=null;
+    if (polys.length) g = polys.length===1 ? {type:'Polygon',coordinates:polys[0]} : {type:'MultiPolygon',coordinates:polys};
+    else if (linjer.length) g = linjer.length===1 ? {type:'LineString',coordinates:linjer[0]} : {type:'MultiLineString',coordinates:linjer};
+    else if (pkt.length) g = pkt.length===1 ? {type:'Point',coordinates:pkt[0]} : {type:'MultiPoint',coordinates:pkt};
+    if (!g) continue;
+    const p={}; const nm=barn(pm,'name')[0]; if(nm) p.name=nm.textContent.trim();
+    const ds=barn(pm,'description')[0]; if(ds && ds.textContent.trim()){ p.description=ds.textContent.trim(); falt.add('description'); }
+    if (pm.getAttribute('id')){ p.kml_id=pm.getAttribute('id'); falt.add('kml_id'); }
+    T(pm,'Data').forEach(d=>{ const n=d.getAttribute('name'), v=T(d,'value')[0]; if(n){ p[n]=v?v.textContent.trim():''; falt.add(n); } });
+    T(pm,'SimpleData').forEach(d=>{ const n=d.getAttribute('name'); if(n){ p[n]=d.textContent.trim(); falt.add(n); } });
+    obj.push({g,p});
+  }
+  return {obj, falt:[...falt]};
+}
+const xmlEsc = v => String(v??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// poster = [{geom (3006), namn, props}] per mapp: [{namn, poster, stil}]
+function kmlSkriv(dokNamn, mappar){
+  const ll=([e,n])=>{ const [la,lo]=SWEREF.bak(e,n); return lo.toFixed(8)+','+la.toFixed(8); };
+  const ring=r=>`<LinearRing><coordinates>${r.map(ll).join(' ')}</coordinates></LinearRing>`;
+  const poly=p=>`<Polygon><outerBoundaryIs>${ring(p[0])}</outerBoundaryIs>${p.slice(1).map(h=>`<innerBoundaryIs>${ring(h)}</innerBoundaryIs>`).join('')}</Polygon>`;
+  const geom=g=> g.type==='Point' ? `<Point><coordinates>${ll(g.coordinates)}</coordinates></Point>` : g.type==='Polygon' ? poly(g.coordinates) : `<MultiGeometry>${g.coordinates.map(poly).join('')}</MultiGeometry>`;
+  const data=p=>{ const e=Object.entries(p||{}).filter(([,v])=>v!=null&&v!==''); return e.length?`<ExtendedData>${e.map(([k,v])=>`<Data name="${xmlEsc(k)}"><value>${xmlEsc(v)}</value></Data>`).join('')}</ExtendedData>`:''; };
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xmlEsc(dokNamn)}</name>
+<Style id="avd"><LineStyle><color>ff1d6bf2</color><width>2.5</width></LineStyle><PolyStyle><color>201d6bf2</color></PolyStyle></Style>
+<Style id="yta"><IconStyle><scale>0.7</scale></IconStyle><LabelStyle><scale>0.8</scale></LabelStyle></Style>
+${mappar.map(m=>`<Folder><name>${xmlEsc(m.namn)}</name>\n${m.poster.map(p=>`<Placemark>${p.id?'':''}<name>${xmlEsc(p.namn)}</name><styleUrl>#${m.stil}</styleUrl>${data(p.props)}${geom(p.geom)}</Placemark>`).join('\n')}\n</Folder>`).join('\n')}
+</Document></kml>\n`;
+}
+if (typeof module!=='undefined') Object.assign(module.exports, {kmlSkriv, xmlEsc});
+
+// ---- Ytor av linjer (pcSKOG exporterar avdelningar som linjer) ----
+// linjer: [[[E,N],...], ...] i meter. Returnerar polygoner [[yttre ring, hål...], ...].
+function polygonisera(linjer, tol){
+  tol = tol || 0.05;
+  const segs=[]; for (const l of linjer) for (let i=1;i<l.length;i++){ const a=l[i-1], b=l[i]; if (Math.hypot(b[0]-a[0],b[1]-a[1])>tol) segs.push([a,b]); }
+  const n=segs.length, delning=segs.map(()=>[0,1]);
+  const box=segs.map(([a,b])=>[Math.min(a[0],b[0])-tol,Math.min(a[1],b[1])-tol,Math.max(a[0],b[0])+tol,Math.max(a[1],b[1])+tol]);
+  const param=(p,a,b)=>{ const vx=b[0]-a[0], vy=b[1]-a[1], l=vx*vx+vy*vy; const t=((p[0]-a[0])*vx+(p[1]-a[1])*vy)/l; if(t<=0||t>=1) return null; const x=a[0]+t*vx-p[0], y=a[1]+t*vy-p[1]; return x*x+y*y<=tol*tol ? t : null; };
+  for (let i=0;i<n;i++) for (let j=i+1;j<n;j++){
+    const A=box[i], B=box[j]; if (A[0]>B[2]||B[0]>A[2]||A[1]>B[3]||B[1]>A[3]) continue;
+    const [p,q]=segs[i], [r,s]=segs[j];
+    // ändpunkter som ligger på den andra linjen (T-korsningar)
+    for (const [x,k,o] of [[r,i,segs[i]],[s,i,segs[i]],[p,j,segs[j]],[q,j,segs[j]]]){ const t=param(x,o[0],o[1]); if(t!=null) delning[k].push(t); }
+    // äkta korsningar
+    const d=(q[0]-p[0])*(s[1]-r[1])-(q[1]-p[1])*(s[0]-r[0]); if (Math.abs(d)<1e-12) continue;
+    const t=((r[0]-p[0])*(s[1]-r[1])-(r[1]-p[1])*(s[0]-r[0]))/d, u=((r[0]-p[0])*(q[1]-p[1])-(r[1]-p[1])*(q[0]-p[0]))/d;
+    if (t>1e-9&&t<1-1e-9&&u>1e-9&&u<1-1e-9){ delning[i].push(t); delning[j].push(u); }
+  }
+  // Noder: punkter inom tol slås ihop.
+  const noder=[], rutnat=new Map(), cell=Math.max(tol*2,0.01);
+  const nod=p=>{ const cx=Math.floor(p[0]/cell), cy=Math.floor(p[1]/cell);
+    for (let dx=-1;dx<=1;dx++) for (let dy=-1;dy<=1;dy++){ const l=rutnat.get((cx+dx)+','+(cy+dy)); if(l) for(const id of l){ const q=noder[id]; if(Math.hypot(q[0]-p[0],q[1]-p[1])<=tol) return id; } }
+    const id=noder.length; noder.push([p[0],p[1]]); const k=cx+','+cy; (rutnat.get(k)||rutnat.set(k,[]).get(k)).push(id); return id; };
+  const kanter=new Set();
+  segs.forEach(([a,b],i)=>{ const ts=[...new Set(delning[i])].sort((x,y)=>x-y); let forra=nod(a);
+    for (let k=1;k<ts.length;k++){ const t=ts[k], id = t===1 ? nod(b) : nod([a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1])]); if(id!==forra) kanter.add(Math.min(id,forra)+'_'+Math.max(id,forra)); forra=id; } });
+  const adj=new Map(); for (const k of kanter){ const [u,v]=k.split('_').map(Number); (adj.get(u)||adj.set(u,new Set()).get(u)).add(v); (adj.get(v)||adj.set(v,new Set()).get(v)).add(u); }
+  // Ta bort lösa ändar (t.ex. diken som slutar i skogen).
+  let andrat=true; while (andrat){ andrat=false; for (const [u,s] of adj) if (s.size<=1){ for(const v of s){ adj.get(v).delete(u); } adj.delete(u); andrat=true; } }
+  const sorterad=new Map(); for (const [u,s] of adj){ const p=noder[u]; sorterad.set(u,[...s].sort((a,b)=>Math.atan2(noder[a][1]-p[1],noder[a][0]-p[0])-Math.atan2(noder[b][1]-p[1],noder[b][0]-p[0]))); }
+  // Sammanhängande delar (för hål).
+  const komp=new Map(); let kid=0; for (const u of adj.keys()){ if(komp.has(u)) continue; const st=[u]; komp.set(u,kid); while(st.length){ const x=st.pop(); for(const y of adj.get(x)) if(!komp.has(y)){ komp.set(y,kid); st.push(y); } } kid++; }
+  // Följ ytorna: vid varje nod tas närmaste kant medurs från den kant man kom från.
+  const besokt=new Set(), ytor=[], ytterkanter=[];
+  for (const [u,l] of sorterad) for (const v of l){
+    if (besokt.has(u+'_'+v)) continue; const ring=[]; let a=u, b=v, varv=0;
+    while (!besokt.has(a+'_'+b) && varv++<1e6){ besokt.add(a+'_'+b); ring.push(noder[a]); const lb=sorterad.get(b), i=lb.indexOf(a); const c=lb[(i-1+lb.length)%lb.length]; a=b; b=c; }
+    if (ring.length<3) continue; const ar=ringAreal(ring); // >0 = medurs
+    if (ar<-1) ytor.push({ring, a:-ar, k:komp.get(u)}); else if (ar>1) ytterkanter.push({ring, a:ar, k:komp.get(u)});
+  }
+  // Ytterkant av en del som ligger inne i en yta i en annan del blir hål i den minsta sådana ytan.
+  for (const yk of ytterkanter){ const p=yk.ring[0]; let bast=null;
+    for (const y of ytor) if (y.k!==yk.k && y.a>yk.a && iRing(p,y.ring) && (!bast||y.a<bast.a)) bast=y;
+    if (bast) (bast.hal=bast.hal||[]).push(yk.ring); }
+  return ytor.map(y=>[y.ring, ...(y.hal||[])].map(r=>{ const q=r.map(p=>[rund(p[0]),rund(p[1])]); q.push(q[0].slice()); return q; }));
+}
+if (typeof module!=='undefined') Object.assign(module.exports, {polygonisera});
+
+// ---- Linjer tillbaka till pcSKOG ----
+// pcSKOG:s linjekoder (enligt pcSKOG:s KML-export).
+const PCS_KOD = {16:'Fastighet', 23:'Traktorväg', 29:'Riket', 41:'Bäck/dike', 51:'Ägoslag', 53:'Avdelning'};
+const PCS_PRIO = [29,16,51,53];
+// ytor: [[ring,...],...] (avdelningsytor i 3006). kodLinjer: [{kod, c:[[E,N],...]}] (ursprungliga linjer med kod).
+// Returnerar [{kod, c}] där varje gränssträcka finns en gång och får den ursprungliga linjens kod, annars 53 (Avdelning).
+// Ursprungliga linjer som inte är gränser (bäck, väg) följer med oförändrade.
+function avdLinjer(ytor, kodLinjer, tol){
+  tol = tol || 0.3; const nk=p=>Math.round(p[0]*100)+','+Math.round(p[1]*100);
+  const kanter=new Map(); // nyckel -> [a,b]
+  ytor.forEach(poly=>poly.forEach(r=>{ for(let i=1;i<r.length;i++){ const a=r[i-1], b=r[i], ka=nk(a), kb=nk(b); if(ka===kb) continue; const k=ka<kb?ka+'|'+kb:kb+'|'+ka; if(!kanter.has(k)) kanter.set(k, ka<kb?[a,b]:[b,a]); } }));
+  // Rutnät över segment för snabb sökning.
+  const C=25, grid=new Map(), lagg=(seg,v)=>{ const [a,b]=seg; for(let x=Math.floor(Math.min(a[0],b[0])/C);x<=Math.floor(Math.max(a[0],b[0])/C);x++) for(let y=Math.floor(Math.min(a[1],b[1])/C);y<=Math.floor(Math.max(a[1],b[1])/C);y++){ const k=x+','+y; (grid.get(k)||grid.set(k,[]).get(k)).push(v); } };
+  const avst=(p,a,b)=>{ const vx=b[0]-a[0], vy=b[1]-a[1], l=vx*vx+vy*vy; let t=l?((p[0]-a[0])*vx+(p[1]-a[1])*vy)/l:0; t=Math.max(0,Math.min(1,t)); return Math.hypot(a[0]+t*vx-p[0], a[1]+t*vy-p[1]); };
+  const nara=(g,p)=>{ const k=Math.floor(p[0]/C)+','+Math.floor(p[1]/C); return g.get(k)||[]; };
+  const ks=[]; kodLinjer.forEach(l=>{ for(let i=1;i<l.c.length;i++){ const s={a:l.c[i-1], b:l.c[i], kod:+l.kod}; ks.push(s); lagg([s.a,s.b],s); } });
+  const ut=[]; const eg=new Map(), kseg=[];
+  for (const [a,b] of kanter.values()){ const m=[(a[0]+b[0])/2,(a[1]+b[1])/2]; let kod=null, bast=99;
+    for (const s of nara(grid,m)) if (avst(m,s.a,s.b)<=tol){ const pr=PCS_PRIO.indexOf(s.kod), r=pr<0?50:pr; if(r<bast){ bast=r; kod=s.kod; } }
+    kseg.push({a,b,kod:kod||53}); }
+  kseg.forEach(s=>{ const C2=C; for(let x=Math.floor(Math.min(s.a[0],s.b[0])/C2);x<=Math.floor(Math.max(s.a[0],s.b[0])/C2);x++) for(let y=Math.floor(Math.min(s.a[1],s.b[1])/C2);y<=Math.floor(Math.max(s.a[1],s.b[1])/C2);y++){ const k=x+','+y; (eg.get(k)||eg.set(k,[]).get(k)).push(s); } });
+  // Ursprungliga segment som inte ligger på någon avdelningsgräns behålls.
+  for (const s of ks){ const m=[(s.a[0]+s.b[0])/2,(s.a[1]+s.b[1])/2]; if (!nara(eg,m).some(e=>avst(m,e.a,e.b)<=tol)) kseg.push({a:s.a,b:s.b,kod:s.kod}); }
+  // Sätt ihop segment med samma kod till sammanhängande linjer.
+  const perKod=new Map(); kseg.forEach(s=>(perKod.get(s.kod)||perKod.set(s.kod,[]).get(s.kod)).push(s));
+  for (const [kod, segs] of perKod){
+    const adj=new Map(), pt=new Map(); segs.forEach((s,i)=>{ const ka=nk(s.a), kb=nk(s.b); pt.set(ka,s.a); pt.set(kb,s.b); (adj.get(ka)||adj.set(ka,[]).get(ka)).push([i,kb]); (adj.get(kb)||adj.set(kb,[]).get(kb)).push([i,ka]); });
+    const anv=new Set();
+    const folj=start=>{ const c=[pt.get(start)]; let u=start; for(;;){ const n=(adj.get(u)||[]).find(([i])=>!anv.has(i)); if(!n) break; anv.add(n[0]); u=n[1]; c.push(pt.get(u)); if((adj.get(u)||[]).length!==2) break; } return c; };
+    for (const [k,l] of adj) if (l.length!==2) while (l.some(([i])=>!anv.has(i))) ut.push({kod, c:folj(k)});
+    for (const [k,l] of adj) while (l.some(([i])=>!anv.has(i))) ut.push({kod, c:folj(k)});
+  }
+  return ut.filter(l=>l.c.length>1).map(l=>({kod:l.kod, c:l.c.map(p=>[rund(p[0]),rund(p[1])])}));
+}
+if (typeof module!=='undefined') Object.assign(module.exports, {avdLinjer, PCS_KOD, PCS_PRIO});
+// Punkt som säkert ligger inne i ytan (inte i ett hål): för avdelningens ID-punkt.
+function inrePunkt(g){
+  const ringar=polysAvG(g).flat(), b=geomBox(g);
+  const kant=p=>{ let m=Infinity; ringar.forEach(r=>{ for(let i=1;i<r.length;i++){ const a=r[i-1], q=r[i], vx=q[0]-a[0], vy=q[1]-a[1], l=vx*vx+vy*vy; let t=l?((p[0]-a[0])*vx+(p[1]-a[1])*vy)/l:0; t=Math.max(0,Math.min(1,t)); m=Math.min(m,Math.hypot(a[0]+t*vx-p[0],a[1]+t*vy-p[1])); } }); return m; };
+  const c=etikettPunkt(g); if (iGeom(c,g) && kant(c)>Math.min(1,(b[2]-b[0])/10)) return c.map(rund); let bast=null, bb=0;
+  for (const f of [0.5037,0.3511,0.6489,0.2063,0.7937,0.1171,0.8829,0.4243,0.5757,0.2771,0.7229]){ const y=b[1]+(b[3]-b[1])*f, xs=[];
+    ringar.forEach(r=>{ for(let i=0,j=r.length-1;i<r.length;j=i++){ const [xi,yi]=r[i],[xj,yj]=r[j]; if((yi>y)!==(yj>y)) xs.push(xi+(y-yi)*(xj-xi)/(yj-yi)); } });
+    xs.sort((p,q)=>p-q); for (let k=0;k+1<xs.length;k+=2){ const w=xs[k+1]-xs[k], p=[(xs[k]+xs[k+1])/2,y]; const sk=w>bb && iGeom(p,g) ? Math.min(w/2, kant(p)) : 0; if(sk>bb){ bb=sk; bast=p; } } }
+  return (bast||c).map(rund);
+}
+const polysAvG = g => g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+if (typeof module!=='undefined') Object.assign(module.exports, {inrePunkt});
