@@ -65,3 +65,11 @@ nav button.on{background:var(--g);color:#fff}
 .sp{vertical-align:top;text-align:left!important;font-size:13px;line-height:1.5}
 @media print{header,nav,.noprint{display:none!important}body{padding:0;background:#fff;color:#000}.card{border:0;padding:0}main{max-width:none}table{font-size:11px}}
 @media(prefers-reduced-motion:no-preference){.bar span{transition:width .3s}}
+
+#hjalpknapp{min-width:40px;min-height:40px;padding:0;border-radius:50%;font-size:19px;font-weight:700}
+.hjalp summary{font-weight:600;min-height:32px;cursor:pointer;font-size:17px}
+.hjalp p,.hjalp li{line-height:1.5}
+.hjalp ol,.hjalp ul{padding-left:22px;margin:8px 0}
+.hjalp li{margin-bottom:6px}
+button.lank{background:none;border:0;padding:0;min-height:0;color:var(--g);text-decoration:underline;font:inherit;cursor:pointer}
+a.knapp{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1.5px solid var(--line);border-radius:8px;color:var(--ink);font-size:16px;text-decoration:none}

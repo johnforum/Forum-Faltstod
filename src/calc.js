@@ -104,3 +104,93 @@ function bmHuvud(o, totAreal){
   return h.join(';')+';'+(o.bmMallE||BM_MALL_E);
 }
 if (typeof module!=='undefined') Object.assign(module.exports, {bmRad, bmHuvud, bmArter, BM_ORDNING, BM_AGOSLAG});
+
+// ==== STÅNDORTSINDEX (H100) ENLIGT HÄGGLUNDS HÖJDUTVECKLINGSKURVOR ====
+// Tall: Hägglund 1974 (hela Sverige, okänt föryngringssätt). Gran: Hägglund 1973 (södra) / 1972 (norra, funktion 8.7).
+// In: övre höjd (m) och total ålder (år). Ut: förslag på H100 (m). Ålder från brösthöjd beräknas via kurvans T13.
+function hagParam(modell, Hd, t, lat){
+  const kalk = AI3 => {
+    let RK, A2, RM2;
+    if (modell==='T'){ const RM=Math.min(0.95, 0.066074 + 4.4189e5/Math.pow(AI3,2.9134)); RM2=1/(1-RM); RK=Math.max(0.0001, 1.0002e-4 + 9.5953*Math.pow(AI3,1.3755)/1e6); A2=1.0075*AI3; }
+    else if (modell==='Gs'){ RK=Math.max(0.0001, 0.042624 - 7.1145/Math.pow(AI3,1.0068)); A2=1.0017*Math.pow(AI3,0.99808); const RM=Math.min(0.95, 0.15933 + 3.7e6/Math.pow(AI3,3.156)); RM2=0.98822/(1-RM); }
+    else { const L=lat||63; const [B,C,D,E] = (L>60 && L<67) ? [3.3816,0.77896,-1.24207+0.014629*L,1.25998] : [3.4501,0.77518,-0.42579,1.33935];
+      RK=0.001936 + 0.000041*Math.pow(AI3,1.0105); A2=B*Math.pow(AI3,C); RM2=D + E/(0.56721 + 0.000008*Math.pow(AI3,1.8008)); }
+    return {RK,A2,RM2};
+  };
+  let lo=10, hi=600, p=null;
+  for (let i=0;i<60;i++){ const mid=(lo+hi)/2; p=kalk(mid); const dif = Hd - p.A2*Math.pow(1-Math.exp(-t*p.RK), p.RM2); if (dif<=0) hi=mid; else lo=mid; }
+  const T26 = (-1/p.RK)*Math.log(1-Math.pow(13/p.A2, 1/p.RM2));
+  let T13;
+  if (modell==='T') T13 = Math.min(50, 6.8889 + 0.12405*T26*T26);
+  else if (modell==='Gs') T13 = 4.9546 + 0.63934*T26 + 0.031992*T26*T26;
+  else T13 = 7.0287 + 0.66118*T26;
+  return Object.assign(p, {T13});
+}
+function siForslag(modell, hojd, totAlder, lat){
+  const h=num(hojd), A=num(totAlder);
+  if (!(h>=2 && A>=8)) return null;
+  const Hd = 10*h - 13;
+  // Hitta brösthöjdsålder x så att x + T13 = total ålder.
+  let lo=0.5, hi=A, x=A/2;
+  for (let i=0;i<60;i++){ x=(lo+hi)/2; const f = x + hagParam(modell,Hd,x,lat).T13 - A; if (f>0) hi=x; else lo=x; }
+  const p = hagParam(modell, Hd, x, lat);
+  const t2 = Math.max(1, 100 - p.T13);
+  const h100 = (13 + p.A2*Math.pow(1-Math.exp(-t2*p.RK), p.RM2))/10;
+  return {h100, brosthojdsalder:x, T13:p.T13};
+}
+if (typeof module!=='undefined') Object.assign(module.exports, {siForslag});
+
+// ==== STÅNDORTSINDEX ENLIGT JOHANSSON M.FL. 2013 (Fakta Skog 14/2013, samma som Skogskunskaps kalkylator) ====
+// kod: BM-bokstav för SI. ref: referensålder. alder: 'total' eller 'bh' (brösthöjdsålder).
+const SI2013 = {
+  tall:      {namn:'Tall',      kod:'T', ref:100, alder:'total', asi:25,    beta:7395.6, b2:-1.7829},
+  gran:      {namn:'Gran',      kod:'G', ref:100, alder:'total', asi:10,    beta:1495.3, b2:-1.5978, minus:3},
+  contorta:  {namn:'Contorta',  kod:'C', ref:100, alder:'total', asi:25,    beta:7395.6, b2:-1.7829},
+  lark:      {namn:'Lärk',      kod:'L', ref:100, alder:'total', asi:17.97, beta:1529,   b2:-1.3451},
+  bjork:     {namn:'Björk',     kod:'B', ref:50,  alder:'bh',    asi:7,     beta:394,    b2:-1.387},
+  asp:       {namn:'Asp',       kod:'L', ref:50,  alder:'total', asi:7,     beta:693.2,  b2:-0.9771},
+  klibbal:   {namn:'Klibbal',   kod:'L', ref:50,  alder:'total', asi:7,     beta:381.5,  b2:-1.3823},
+  graal:     {namn:'Gråal',     kod:'L', ref:50,  alder:'total', asi:7,     beta:278.9,  b2:-1.3152},
+  ek:        {namn:'Ek',        kod:'E', ref:100, alder:'total', asi:1000,  beta:8841.4, b2:-1.4317},
+  bok:       {namn:'Bok',       kod:'F', ref:100, alder:'total', asi:15,    beta:4239.3, b2:-1.7753},
+  hybridasp: {namn:'Hybridasp', kod:'L', ref:50,  alder:'total', hossfeld:[2.0381,4692.5,23.1758]},
+  poppel:    {namn:'Poppel',    kod:'L', ref:50,  alder:'total', hossfeld:[2.1405,6460.5,18.2238]}
+};
+function si2013(art, hojd, alder){
+  const p = SI2013[art], H1 = num(hojd); let A1 = num(alder), A2 = p ? p.ref : 0;
+  if (!p || !(H1 >= 1.5 && A1 >= 3)) return null;
+  let H2;
+  if (p.hossfeld){ const [b0,b1,b2]=p.hossfeld, Z0=H1-b2, P=Z0+Math.sqrt(Z0*Z0 + 2*b1*H1/Math.pow(A1,b0));
+    H2 = H1*((Math.pow(A2,b0)*(Math.pow(A1,b0)*P + b1)) / (Math.pow(A1,b0)*(Math.pow(A2,b0)*P + b1))); }
+  else { if (p.minus){ A1 -= p.minus; A2 -= p.minus; if (A1<=0) return null; }
+    const d = p.beta*Math.pow(p.asi,p.b2), r = Math.sqrt((H1-d)*(H1-d) + 4*p.beta*H1*Math.pow(A1,p.b2));
+    H2 = (H1 + d + r) / (2 + 4*p.beta*Math.pow(A2,p.b2)/(H1 - d + r)); }
+  return isFinite(H2) ? {si:H2, ref:p.ref, alder:p.alder, kod:p.kod} : null;
+}
+if (typeof module!=='undefined') Object.assign(module.exports, {si2013, SI2013});
+
+// Sveriges 21 län (länsbokstav) och 290 kommuner, för val i objekthuvudet.
+const LAN = [
+ ['AB','Stockholms län',['Botkyrka','Danderyd','Ekerö','Haninge','Huddinge','Järfälla','Lidingö','Nacka','Norrtälje','Nykvarn','Nynäshamn','Salem','Sigtuna','Sollentuna','Solna','Stockholm','Sundbyberg','Södertälje','Tyresö','Täby','Upplands Väsby','Upplands-Bro','Vallentuna','Vaxholm','Värmdö','Österåker']],
+ ['C','Uppsala län',['Enköping','Heby','Håbo','Knivsta','Tierp','Uppsala','Älvkarleby','Östhammar']],
+ ['D','Södermanlands län',['Eskilstuna','Flen','Gnesta','Katrineholm','Nyköping','Oxelösund','Strängnäs','Trosa','Vingåker']],
+ ['E','Östergötlands län',['Boxholm','Finspång','Kinda','Linköping','Mjölby','Motala','Norrköping','Söderköping','Vadstena','Valdemarsvik','Ydre','Åtvidaberg','Ödeshög']],
+ ['F','Jönköpings län',['Aneby','Eksjö','Gislaved','Gnosjö','Habo','Jönköping','Mullsjö','Nässjö','Sävsjö','Tranås','Vaggeryd','Vetlanda','Värnamo']],
+ ['G','Kronobergs län',['Alvesta','Lessebo','Ljungby','Markaryd','Tingsryd','Uppvidinge','Växjö','Älmhult']],
+ ['H','Kalmar län',['Borgholm','Emmaboda','Hultsfred','Högsby','Kalmar','Mönsterås','Mörbylånga','Nybro','Oskarshamn','Torsås','Vimmerby','Västervik']],
+ ['I','Gotlands län',['Gotland']],
+ ['K','Blekinge län',['Karlshamn','Karlskrona','Olofström','Ronneby','Sölvesborg']],
+ ['M','Skåne län',['Bjuv','Bromölla','Burlöv','Båstad','Eslöv','Helsingborg','Hässleholm','Höganäs','Hörby','Höör','Klippan','Kristianstad','Kävlinge','Landskrona','Lomma','Lund','Malmö','Osby','Perstorp','Simrishamn','Sjöbo','Skurup','Staffanstorp','Svalöv','Svedala','Tomelilla','Trelleborg','Vellinge','Ystad','Åstorp','Ängelholm','Örkelljunga','Östra Göinge']],
+ ['N','Hallands län',['Falkenberg','Halmstad','Hylte','Kungsbacka','Laholm','Varberg']],
+ ['O','Västra Götalands län',['Ale','Alingsås','Bengtsfors','Bollebygd','Borås','Dals-Ed','Essunga','Falköping','Färgelanda','Grästorp','Gullspång','Göteborg','Götene','Herrljunga','Hjo','Härryda','Karlsborg','Kungälv','Lerum','Lidköping','Lilla Edet','Lysekil','Mariestad','Mark','Mellerud','Munkedal','Mölndal','Orust','Partille','Skara','Skövde','Sotenäs','Stenungsund','Strömstad','Svenljunga','Tanum','Tibro','Tidaholm','Tjörn','Tranemo','Trollhättan','Töreboda','Uddevalla','Ulricehamn','Vara','Vårgårda','Vänersborg','Åmål','Öckerö']],
+ ['S','Värmlands län',['Arvika','Eda','Filipstad','Forshaga','Grums','Hagfors','Hammarö','Karlstad','Kil','Kristinehamn','Munkfors','Storfors','Sunne','Säffle','Torsby','Årjäng']],
+ ['T','Örebro län',['Askersund','Degerfors','Hallsberg','Hällefors','Karlskoga','Kumla','Laxå','Lekeberg','Lindesberg','Ljusnarsberg','Nora','Örebro']],
+ ['U','Västmanlands län',['Arboga','Fagersta','Hallstahammar','Kungsör','Köping','Norberg','Sala','Skinnskatteberg','Surahammar','Västerås']],
+ ['W','Dalarnas län',['Avesta','Borlänge','Falun','Gagnef','Hedemora','Leksand','Ludvika','Malung-Sälen','Mora','Orsa','Rättvik','Smedjebacken','Säter','Vansbro','Älvdalen']],
+ ['X','Gävleborgs län',['Bollnäs','Gävle','Hofors','Hudiksvall','Ljusdal','Nordanstig','Ockelbo','Ovanåker','Sandviken','Söderhamn']],
+ ['Y','Västernorrlands län',['Härnösand','Kramfors','Sollefteå','Sundsvall','Timrå','Ånge','Örnsköldsvik']],
+ ['Z','Jämtlands län',['Berg','Bräcke','Härjedalen','Krokom','Ragunda','Strömsund','Åre','Östersund']],
+ ['AC','Västerbottens län',['Bjurholm','Dorotea','Lycksele','Malå','Nordmaling','Norsjö','Robertsfors','Skellefteå','Sorsele','Storuman','Umeå','Vilhelmina','Vindeln','Vännäs','Åsele']],
+ ['BD','Norrbottens län',['Arjeplog','Arvidsjaur','Boden','Gällivare','Haparanda','Jokkmokk','Kalix','Kiruna','Luleå','Pajala','Piteå','Älvsbyn','Överkalix','Övertorneå']]
+];
+if (typeof module!=='undefined') Object.assign(module.exports, {LAN});

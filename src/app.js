@@ -117,13 +117,14 @@ function varning(falt, v){
 function rita(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.go===vy.sida || (vy.sida==='avd'&&b.dataset.go==='start')));
   $('#titel').textContent = S.objekt.fastighet || 'Fältstöd';
-  $('#undertitel').textContent = vy.sida==='avd' && getAvd() ? 'Avdelning '+(getAvd().nr||'?') : 'Skoglig inventering';
-  $('#tillbaka').hidden = vy.sida!=='avd';
+  $('#undertitel').textContent = vy.sida==='avd' && getAvd() ? 'Avdelning '+(getAvd().nr||'?') : vy.sida==='hjalp' ? 'Instruktion' : 'Skoglig inventering';
+  $('#tillbaka').hidden = vy.sida!=='avd' && vy.sida!=='hjalp';
   const m = $('main');
   if (vy.sida==='start') m.innerHTML = vStart();
   else if (vy.sida==='avd' && getAvd()) { m.innerHTML = vAvd(); uppdAvd(); }
   else if (vy.sida==='res') m.innerHTML = vRes();
   else if (vy.sida==='inst') { m.innerHTML = vInst(); ritaBilder(); }
+  else if (vy.sida==='hjalp') m.innerHTML = vHjalp();
   else { vy.sida='start'; return rita(); }
   window.scrollTo(0,0);
 }
@@ -137,14 +138,14 @@ function vStart(){
   }).join('');
   return `${installRuta()}<section class="card"><h2>Objekt</h2><div class="grid">
     <div class="wide"><label for="o-fastighet">Fastighet</label><input id="o-fastighet" data-o="fastighet" value="${esc(o.fastighet)}" placeholder="t.ex. Ekbacken 1:2"></div>
-    <div><label for="o-kommun">Kommun</label><input id="o-kommun" data-o="kommun" value="${esc(o.kommun)}"></div>
-    <div><label for="o-lan">Län</label><input id="o-lan" data-o="lan" value="${esc(o.lan)}"></div>
+    <div><label for="o-lan">Län</label><select id="o-lan" data-olan>${lanOpt(o)}</select></div>
+    <div><label for="o-kommun">Kommun</label><select id="o-kommun" data-o="kommun">${kommunOpt(o)}</select></div>
     <div><label for="o-varderare">Värderare</label><input id="o-varderare" data-o="varderare" value="${esc(o.varderare)}"></div>
     <div><label for="o-faltarbete">Fältarbete</label><input id="o-faltarbete" type="date" data-o="faltarbete" value="${esc(o.faltarbete)}"></div>
   </div></section>
   ${S.avd.length && (S.savedAt||0) > (S.senastKopia||0) ? `<section class="msgs" style="margin-bottom:12px"><p><b>Ändringar sedan senaste säkerhetskopia</b>${S.senastKopia?' ('+esc(new Date(S.senastKopia).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'}))+')':' (ingen kopia gjord)'}. Skicka en kopia från enheten så snart du har täckning.</p><div class="row" style="margin-top:6px">${OD_PA && od.behoverInlogg?'<button class="pri" data-act="odLogin">Logga in till OneDrive</button>':''}${OD_PA && !od.behoverInlogg?'<span class="mut">OneDrive: '+esc(od.text)+'</span>':''}<button ${OD_PA?'':'class="pri"'} data-act="dela">Dela kopia</button><button data-act="backup">Ladda ner kopia</button></div></section>`:''}
   <section><div class="row" style="justify-content:space-between;margin:4px 0 8px"><h2 style="margin:0">Avdelningar (${S.avd.length})</h2><button class="pri" data-act="nyAvd">+ Ny avdelning</button></div>
-  <div class="list">${rader || '<p class="mut">Inga avdelningar ännu. Lägg till den första med knappen ovan.</p>'}</div></section>`;
+  <div class="list">${rader || '<p class="mut">Inga avdelningar ännu. Lägg till den första med knappen ovan. Första gången? <button class="lank" data-go="hjalp">Läs instruktionen</button>.</p>'}</div></section>`;
 }
 
 function vAvd(){
@@ -168,6 +169,7 @@ function vAvd(){
   if (!arSkog(a)) return h + `<p class="mut">Ingen provyteinventering för ägoslaget ${esc(agNamn(a.agoslag))}. Bara areal och anmärkning sparas.</p>` + avdKnappar();
   h += `<section class="card" id="resultat"></section>`;
   const m=a.man||{}, harMan=Object.values(m).some(v=>typeof v==='object'?Object.values(v).some(x=>x!==''):v!=='');
+  h += vSiForslag(a);
   h += `<details class="card" ${harMan?'open':''}><summary style="font-weight:600;min-height:32px;cursor:pointer">Ange beståndsdata manuellt${harMan?' (används)':''}</summary>
    <p class="mut">Ifyllda värden ersätter det som räknas fram från provytorna, t.ex. för ungskog eller okulär skattning.</p>
    <div class="grid"><div><label for="m-volym">Volym m³sk/ha</label><input id="m-volym" data-m="volym" value="${esc(m.volym??'')}" inputmode="decimal"></div>
@@ -186,7 +188,7 @@ function vAvd(){
         + ['ga','h','d'].map(f=>`<td><input aria-label="${esc(ARTNAMN[art])} ${f}" data-y="${f}" data-art="${art}" value="${esc((y[f]||{})[art]??'')}" inputmode="decimal" enterkeyhint="next"></td>`).join('') + `</tr>`;
     }
     h += `</tbody></table></div><div class="grid" style="margin-top:10px">
-      <div><label for="y-si">SI (H100, m)</label><input id="y-si" data-y="si" value="${esc(y.si)}" inputmode="decimal"></div>
+      <div><label for="y-si">SI (m)</label><input id="y-si" data-y="si" value="${esc(y.si)}" inputmode="decimal"></div>
       <div><label for="y-alder">Ålder (år)</label><input id="y-alder" data-y="alder" value="${esc(y.alder)}" inputmode="numeric"></div>
       <div><label for="y-mark">Markbeskrivning</label><input id="y-mark" data-y="mark" value="${esc(y.mark)}"></div>
       <div><label for="y-skv">Skogsvård</label><input id="y-skv" data-y="skv" value="${esc(y.skv)}"></div>
@@ -225,6 +227,7 @@ function uppdAvd(){
     inp.classList.toggle('warn', !!w); if(w) msgs.add(w);
   });
   $('#ytmsg').innerHTML = msgs.size? `<div class="msgs">${[...msgs].map(m=>`<p>${esc(m)}</p>`).join('')}</div>`:'';
+  uppdSi();
 }
 
 function vRes(){
@@ -259,7 +262,7 @@ function vInst(){
    <div class="row">${['B','C','E','F'].map(x=>`<label style="display:flex;align-items:center;gap:6px;font-size:16px;color:var(--ink);min-height:44px;margin-right:10px"><input type="checkbox" style="width:22px;min-height:22px" data-separat="${x}" ${(S.separat||{})[x]?'checked':''}>${esc(ARTNAMN[x])} (${x})</label>`).join('')}</div></section>
    <section class="card"><h2>BM-win</h2><div class="grid">
     <div><label for="o-bmNr">Körningsnummer (7 siffror)</label><input id="o-bmNr" data-o="bmNr" value="${esc(S.objekt.bmNr)}" inputmode="numeric" placeholder="t.ex. 1460002"></div>
-    <div><label for="o-lanKod">Länsbokstav</label><input id="o-lanKod" data-o="lanKod" value="${esc(S.objekt.lanKod)}" placeholder="O"></div>
+    <div><label for="o-lanKod">Länsbokstav</label><input id="o-lanKod" data-o="lanKod" value="${esc(S.objekt.lanKod)}" placeholder="sätts av länet"></div>
     <div><label for="o-lansdel">Länsdel</label><input id="o-lansdel" data-o="lansdel" value="${esc(S.objekt.lansdel)}" inputmode="numeric"></div>
     <div><label for="o-kartunderlag">Kartunderlag</label><input id="o-kartunderlag" data-o="kartunderlag" value="${esc(S.objekt.kartunderlag)}"></div>
     <div><label for="o-forsamling">Församling</label><input id="o-forsamling" data-o="forsamling" value="${esc(S.objekt.forsamling)}"></div>
@@ -269,7 +272,120 @@ function vInst(){
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><div id="bilder" class="mut">Läser…</div></section>
    <section class="card"><h2>Nytt objekt</h2><p class="mut" style="margin-top:-4px">Raderar alla avdelningar och ytor i appen. Spara en säkerhetskopia först.</p>${bekrKnapp('rensa','Rensa allt')}</section>
-   <p class="mut">Fältstöd v9 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v13 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+}
+
+// ==== LÄN OCH KOMMUN ====
+const ALLA_KOMMUNER = LAN.flatMap(l=>l[2].map(k=>[k,l])).sort((x,y)=>x[0].localeCompare(y[0],'sv'));
+function lanFor(o){
+  const t=String(o.lan||'').trim().toLowerCase();
+  return LAN.find(l=>l[0]===String(o.lanKod||'').trim().toUpperCase()) || (t && LAN.find(l=>l[1].toLowerCase().startsWith(t.replace(/s? län$/,'')))) || null;
+}
+function lanOpt(o){ const l=lanFor(o);
+  return `<option value="">Välj län…</option>`+LAN.map(x=>`<option value="${x[0]}" ${l&&l[0]===x[0]?'selected':''}>${esc(x[1])} (${x[0]})</option>`).join(''); }
+function kommunOpt(o){ const l=lanFor(o), lista = l ? l[2] : ALLA_KOMMUNER.map(x=>x[0]), v=o.kommun||'';
+  return `<option value="">${l?'Välj kommun…':'Välj kommun (eller län först)…'}</option>`
+    + (v && !lista.includes(v) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : '')
+    + lista.map(k=>`<option ${k===v?'selected':''}>${esc(k)}</option>`).join(''); }
+function sattLan(l){ const o=S.objekt; o.lan = l ? l[1] : ''; o.lanKod = l ? l[0] : '';
+  const lk=document.getElementById('o-lanKod'); if(lk) lk.value=o.lanKod; }
+
+// ==== HJÄLP ====
+function vHjalp(){
+  const st=(t,inner,open)=>`<details class="card hjalp" ${open?'open':''}><summary>${t}</summary>${inner}</details>`;
+  return `<section class="card"><h2>Så använder du Fältstöd</h2><p class="mut" style="margin:0">Appen ersätter Excel-mallen för relaskopinventering. Allt du skriver sparas direkt i telefonen och fungerar utan täckning. Tryck på en rubrik för att läsa mer.</p><div class="row noprint" style="margin-top:10px"><a class="knapp" href="instruktion.pdf" target="_blank" rel="noopener">Instruktion som PDF</a></div></section>
+  ${st('1. Installera appen (gör detta först)',`
+   <p><b>iPhone och iPad:</b> Öppna länken i <b>Safari</b>. Tryck på dela-knappen (fyrkant med pil uppåt) och välj <b>Lägg till på hemskärmen</b>. Öppna sedan alltid appen från ikonen på hemskärmen.</p>
+   <p><b>Android:</b> Öppna länken i Chrome. Tryck på menyn (tre prickar) och välj <b>Installera app</b> eller <b>Lägg till på startskärmen</b>.</p>
+   <p><b>Dator:</b> Öppna länken i Chrome eller Edge och klicka på installera-ikonen i adressfältet.</p>
+   <p class="mut">Varför? I Safari kan iPhone radera sparad data från webbsidor efter 7 dagar utan besök. Appen på hemskärmen är skyddad. Data i Safari och i hemskärmsappen är dessutom helt skilda åt, så använd bara hemskärmsappen. Öppna den en gång med täckning, sedan fungerar den utan nät.</p>`, true)}
+  ${st('2. Starta ett nytt objekt',`
+   <ol><li>Under <b>Avdelningar</b>: skriv fastighet, välj <b>län</b> och sedan <b>kommun</b> i listorna, och fyll i värderare och datum.</li>
+   <li>Har du ett gammalt objekt i appen? Skicka först en kopia (se punkt 6) och tryck sedan <b>Rensa allt</b> under Inställningar.</li>
+   <li>Under <b>Inställningar</b>: välj formklass per trädslag, vilka trädslag som ska synas i formuläret och vilka som redovisas separat i BM. Ek och bok bör ofta redovisas separat.</li></ol>`)}
+  ${st('3. Lägg upp avdelningar',`
+   <ol><li>Tryck <b>+ Ny avdelning</b>. Fyll i avdelningsnummer, areal och ägoslag.</li>
+   <li>För skogsmark: välj huggningsklass och fyll i de BM-uppgifter du behöver (terrängtransport, kostnadsjusteringar, ungskogskorrektion, anmärkningskoder).</li>
+   <li>För myr, berg, åker med mera räcker areal. Då visas inga provytor.</li>
+   <li>Pilen <b>‹</b> uppe till vänster tar dig tillbaka till listan.</li></ol>`)}
+  ${st('4. Mät provytor',`
+   <ol><li>Fyll i per trädslag: <b>grundyta</b> (m²/ha från relaskopet), <b>höjd</b> (m) och <b>diameter</b> (cm).</li>
+   <li>Tryck <b>Nästa ›</b> eller <b>+ Ny yta</b> för nästa provyta. Siffrorna överst visar vilken yta du står på, och du kan trycka på dem för att hoppa tillbaka.</li>
+   <li>Ålder och SI kan skrivas in på ytan. Avdelningen får medelvärdet av ytorna.</li>
+   <li>Resultatet (volym/ha, trädslagsandelar, Dgv, medelhöjd) räknas om direkt och visas ovanför provytorna. <b>Data saknas</b> betyder att en yta har grundyta men saknar höjd eller diameter.</li>
+   <li>Ungskog eller okulär skattning: öppna <b>Ange beståndsdata manuellt</b>. Det du skriver där ersätter de beräknade värdena.</li></ol>`)}
+  ${st('5. Få förslag på ståndortsindex (SI)',`
+   <ol><li>Öppna <b>Föreslå SI från höjd och ålder</b> i avdelningen.</li>
+   <li>Välj trädslag. Fyll i <b>övre höjd</b> (medelhöjden för de grövsta träden) och ålder. Tomma fält fylls med ytornas högsta höjd och avdelningens ålder.</li>
+   <li>Tall, gran, ek och bok anges med <b>total ålder</b> och ger SI vid 100 år. Björk anges med <b>brösthöjdsålder</b> (årsringar i brösthöjd) och ger SI vid 50 år. Asp och al ger SI vid 50 år.</li>
+   <li>Tryck <b>Använd</b> för att föra över förslaget till avdelningen. Det är ett förslag, och din bedömning i fält gäller.</li></ol>`)}
+  ${st('6. Skicka säkerhetskopia (varje dag)',`
+   <p>Allt sparas automatiskt i enheten, men om telefonen tappas bort finns datan bara där. <b>Skicka därför en kopia minst en gång per dag</b> när du har täckning.</p>
+   <ol><li>Tryck <b>Dela kopia</b> (gul ruta på startsidan, eller under Inställningar).</li>
+   <li>Välj e-post till dig själv, eller <b>Spara i Filer</b> → OneDrive.</li></ol>
+   <p>Den gula rutan visas så länge det finns ändringar som inte har kopierats.</p>
+   <p><b>Återställa:</b> under Inställningar → <b>Läs in säkerhetskopia</b> väljer du kopian (.json). Under <b>Återställ tidigare version</b> finns också appens egna automatiska versioner om något har gått fel.</p>`)}
+  ${st('7. Resultat och export till BM-win',`
+   <ol><li>Fliken <b>Resultat</b> visar fältuppgifterna för hela objektet, som BM:s rapport R10.</li>
+   <li>Fyll i <b>körningsnummer</b> (7 siffror) under Inställningar → BM-win. Länsbokstaven sätts av länet du valt.</li>
+   <li>Tryck <b>Avdelningsfil (.00A)</b> och <b>Huvudfil (.00E)</b> under Resultat → Till BM-win. Spara båda filerna i BM-win:s datamapp och öppna körningen i BM-win.</li>
+   <li>Röda meddelanden ovanför knapparna visar vad som saknas, till exempel areal eller ålder.</li>
+   <li>CSV-filerna öppnas i Excel, och <b>Skriv ut / PDF</b> ger en utskrift av fältuppgifterna.</li></ol>`)}
+  ${st('Bra att veta',`
+   <ul><li>Uppe till höger står <b>Sparat</b> och klockslag. Står det <b>EJ SPARAT!</b> ska du skicka en kopia direkt.</li>
+   <li>Appen uppdateras automatiskt nästa gång du öppnar den med täckning.</li>
+   <li>Byter du telefon: skicka en kopia från den gamla och läs in den i den nya.</li>
+   <li>Ta bort och Rensa kräver två tryck, så att inget raderas av misstag.</li></ul>`)}`;
+}
+
+// ==== SI-FÖRSLAG ====
+// Trädslag i förslaget: T/G med Hägglund (standard) eller SLU 2013; övriga med SLU 2013 (Johansson m.fl., Fakta Skog 14/2013).
+const SI_ARTER = [['T','Tall'],['G','Gran'],['bjork','Björk'],['asp','Asp'],['klibbal','Klibbal'],['graal','Gråal'],['ek','Ek'],['bok','Bok'],['contorta','Contorta'],['hybridasp','Hybridasp'],['poppel','Poppel']];
+const SI_YTART = {T:'T',G:'G',bjork:'B',asp:'L',klibbal:'L',graal:'L',ek:'E',bok:'F',contorta:'C',hybridasp:'L',poppel:'L'};
+const SI_FRAN_BM = {T:'T',G:'G',B:'bjork',E:'ek',F:'bok',C:'contorta'};
+function siIndata(a){
+  const si = a.siInd || {}, r = res(a);
+  let art = si.art || SI_FRAN_BM[a.siArt];
+  if (!art) art = (r.andel.G||0) > (r.andel.T||0) ? 'G' : 'T';
+  const ya = SI_YTART[art] || art, bh = art==='bjork';
+  const hojder = a.ytor.map(y=>tal((y.h||{})[ya])).filter(v=>v!==''&&v>0);
+  return {art, bh, h: si.h??'', hFor: hojder.length ? Math.max(...hojder) : '', alder: si.alder??'', alderFor: (!bh && r.alder!=null) ? Math.round(r.alder) : ''};
+}
+function vSiForslag(a){
+  const d = siIndata(a), reg = S.siRegion||'S';
+  return `<details class="card"><summary style="font-weight:600;min-height:32px;cursor:pointer">Föreslå SI från höjd och ålder</summary>
+   <p class="mut">Ange <b>övre höjd</b>, dvs. medelhöjden för de 100 grövsta träden per hektar, och ålder. Tomma fält fylls med högsta ytmedelhöjd för trädslaget och beräknad ålder. Övre höjd är oftast något högre än så. Tall och gran ger SI vid 100 år (H100), björk, asp och al vid 50 år (H50), ek och bok vid 100 år.</p>
+   <div class="grid"><div><label for="si-art">Trädslag</label><select id="si-art" data-si="art">${SI_ARTER.map(([k,n])=>`<option value="${k}" ${d.art===k?'selected':''}>${n}</option>`).join('')}</select></div>
+   <div><label for="si-h">Övre höjd (m)</label><input id="si-h" data-si="h" value="${esc(d.h)}" placeholder="${esc(d.hFor)}" inputmode="decimal"></div>
+   <div><label for="si-alder" id="si-alder-lbl">${d.bh?'Brösthöjdsålder (år)':'Total ålder (år)'}</label><input id="si-alder" data-si="alder" value="${esc(d.alder)}" placeholder="${esc(d.alderFor)}" inputmode="numeric"></div>
+   <div id="si-reg-ruta"><label for="si-reg">Kurvor för tall/gran</label><select id="si-reg" data-sireg><option value="S" ${reg==='S'?'selected':''}>Hägglund, södra Sv.</option><option value="N" ${reg==='N'?'selected':''}>Hägglund, norra Sv.</option><option value="2013" ${reg==='2013'?'selected':''}>SLU 2013 (nya kurvor)</option></select></div></div>
+   <div id="si-ut" style="margin-top:10px"></div></details>`;
+}
+function siBerakna(art, h, al, reg){
+  if ((art==='T'||art==='G') && reg!=='2013'){
+    const r = siForslag(art==='T' ? 'T' : (reg==='N' ? 'Gn' : 'Gs'), h, al, S.siLat||63);
+    return r && isFinite(r.h100) ? {si:r.h100, ref:100, kod:art, kalla:'Hägglunds kurvor'} : null;
+  }
+  const r = si2013(art==='T'?'tall':art==='G'?'gran':art, h, al);
+  return r ? {si:r.si, ref:r.ref, kod:r.kod, kalla:'SLU:s kurvor 2013'} : null;
+}
+function uppdSi(){
+  const a=getAvd(), ut=document.getElementById('si-ut'); if(!a||!ut) return;
+  const d=siIndata(a), h = d.h!==''?d.h:d.hFor, al = d.alder!==''?d.alder:d.alderFor;
+  const ph=document.getElementById('si-h'), pa=document.getElementById('si-alder'), lb=document.getElementById('si-alder-lbl'), rr=document.getElementById('si-reg-ruta');
+  if(ph) ph.placeholder=d.hFor; if(pa) pa.placeholder=d.alderFor; if(lb) lb.textContent = d.bh?'Brösthöjdsålder (år)':'Total ålder (år)';
+  if(rr) rr.style.display = (d.art==='T'||d.art==='G') ? '' : 'none';
+  const r = (h!==''&&al!=='') ? siBerakna(d.art, h, al, S.siRegion||'S') : null;
+  if (!r) { ut.innerHTML = `<p class="mut">Ange övre höjd (minst 2 m) och ${d.bh?'brösthöjdsålder, dvs. årsringar i brösthöjd,':'total ålder'} (minst 8 år).</p>`; return; }
+  const si = Math.round(r.si), kod = r.kod + si, namn = (SI_ARTER.find(x=>x[0]===d.art)||[])[1]||'';
+  const varn = [];
+  if (al>120 || al<15) varn.push('Kurvorna är osäkra vid ålder under 15 eller över 120 år.');
+  if (d.art==='bjork' && al<20) varn.push('Björkkurvan är osäker i mycket unga bestånd.');
+  if (d.art==='bjork') varn.push('Björk anges som höjd vid 50 år (H50) med brösthöjdsålder, som i Skogsstyrelsens boniteringshandledning.');
+  else if (r.ref===50) varn.push(`SI anges som höjd vid 50 år (H50), som i Skogskunskaps kalkylator.`);
+  if (r.kod==='L') varn.push(`BM-win har ingen egen kod för ${namn.toLowerCase()}, så det redovisas som L (övrigt löv).`);
+  ut.innerHTML = `<div class="big"><div><span class="v">${esc(kod)}</span> <span class="u">förslag (${fmt(r.si,1)} m vid ${r.ref} år, ${esc(fmt(h,1))} m vid ${esc(String(al))} år, ${r.kalla})</span></div></div>${varn.map(v=>`<p class="mut">${esc(v)}</p>`).join('')}
+    <div class="row" style="margin-top:8px"><button class="pri" data-act="siAnvand" data-sival="${si}" data-siart="${r.kod}">Använd ${esc(kod)}</button></div>`;
 }
 
 // ==== EXPORT ====
@@ -417,9 +533,18 @@ function odRuta(){
 // ==== HÄNDELSER ====
 document.addEventListener('input', e=>{
   const t=e.target, a=getAvd();
-  if (t.dataset.o){ S.objekt[t.dataset.o]=t.value; if(t.dataset.o==='fastighet') $('#titel').textContent=t.value||'Fältstöd'; }
+  if (t.dataset.olan!==undefined){ const l=LAN.find(x=>x[0]===t.value)||null; sattLan(l);
+    if (l && S.objekt.kommun && !l[2].includes(S.objekt.kommun)) S.objekt.kommun='';
+    const ks=document.getElementById('o-kommun'); if(ks) ks.innerHTML=kommunOpt(S.objekt); }
+  else if (t.dataset.o){ S.objekt[t.dataset.o]=t.value; if(t.dataset.o==='fastighet') $('#titel').textContent=t.value||'Fältstöd';
+    if (t.dataset.o==='kommun' && t.value && !lanFor(S.objekt)){ const m=ALLA_KOMMUNER.find(x=>x[0]===t.value); if(m){ sattLan(m[1]); const ls=document.getElementById('o-lan'); if(ls) ls.innerHTML=lanOpt(S.objekt); const ks=document.getElementById('o-kommun'); if(ks) ks.innerHTML=kommunOpt(S.objekt); } }
+    if (t.dataset.o==='lanKod'){ const l=lanFor(S.objekt); if(l) S.objekt.lan=l[1]; } }
   else if (t.dataset.a && a){ a[t.dataset.a]=t.value; if(t.dataset.a==='nr') $('#undertitel').textContent='Avdelning '+(t.value||'?'); if(t.dataset.rerender!==undefined){ spara(); return rita(); } uppdAvd(); }
   else if (t.dataset.y && a){ const y=a.ytor[vy.yta]; if(t.dataset.art){ y[t.dataset.y]=y[t.dataset.y]||{}; y[t.dataset.y][t.dataset.art]=t.value.trim(); } else y[t.dataset.y]=t.value; uppdAvd(); }
+  else if (t.dataset.si && a){ a.siInd=a.siInd||{};
+    if (t.dataset.si==='art' && ((a.siInd.art||'')==='bjork') !== (t.value==='bjork')){ a.siInd.alder=''; a.siInd.h=''; const e1=document.getElementById('si-alder'), e2=document.getElementById('si-h'); if(e1) e1.value=''; if(e2) e2.value=''; }
+    a.siInd[t.dataset.si]=t.value.trim(); uppdSi(); }
+  else if (t.dataset.sireg!==undefined){ S.siRegion=t.value; uppdSi(); }
   else if (t.dataset.m && a){ a.man=a.man||{andel:{},dgv:{}}; if(t.dataset.art){ a.man[t.dataset.m]=a.man[t.dataset.m]||{}; a.man[t.dataset.m][t.dataset.art]=t.value.trim(); } else a.man[t.dataset.m]=t.value.trim(); uppdAvd(); }
   else if (t.dataset.fk){ S.fk[t.dataset.fk]=+t.value; toast('Formklass ändrad – alla volymer räknas om.'); }
   else if (t.dataset.separat){ S.separat=S.separat||{}; S.separat[t.dataset.separat]=t.checked; }
@@ -463,6 +588,7 @@ document.addEventListener('click', e=>{
     case 'dela': return delaKopia();
     case 'odLogin': return odToken(true);
     case 'odNu': return odLadda(true);
+    case 'siAnvand': a.man=a.man||{andel:{},dgv:{}}; a.man.si=b.dataset.sival; a.siArt=b.dataset.siart; toast('SI satt till '+b.dataset.siart+b.dataset.sival+'.'); break;
     case 'installera': if(installPrompt){ installPrompt.prompt(); installPrompt.userChoice.finally(()=>{ installPrompt=null; rita(); }); } return;
   }
   spara(); rita();

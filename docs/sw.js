@@ -1,6 +1,6 @@
 // Cachar appen så att den fungerar utan nät. Höj VERSION vid varje uppdatering.
-const VERSION = 'faltstod-v9';
-const FILER = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './config.js', './msal-browser.min.js'];
+const VERSION = 'faltstod-v13';
+const FILER = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './config.js', './msal-browser.min.js', './instruktion.pdf'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILER)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== VERSION).map(n => caches.delete(n)))).then(() => self.clients.claim())); });
 // Bara riktiga svar från den egna servern cachas (inte inloggningsomdirigeringar eller fel).

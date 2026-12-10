@@ -7,6 +7,9 @@ En webbapp för skoglig inventering enligt beståndsmetoden som fungerar offline
 ## Funktioner
 - Provytor med grundyta, höjd och diameter per trädslag. Volym = grundyta × formhöjd (formklass 0,55–0,70), samma beräkning som i Excel-mallen.
 - Per avdelning: volym/ha, trädslagsandelar, volymvägd Dgv, medelhöjd, SI och ålder. Manuella värden kan fyllas i för ungskog och okulär skattning.
+- Inbyggd instruktion (?-knappen) och instruktion.pdf för utskrift.
+- Län och kommun väljs från listor (21 län, 290 kommuner), länsbokstaven till BM-win sätts automatiskt.
+- SI-förslag från övre höjd och ålder: tall och gran med Hägglunds kurvor (eller SLU 2013), björk (H50, brösthöjdsålder), asp, al, ek, bok, contorta, hybridasp och poppel med SLU:s kurvor 2013 (Johansson m.fl., Fakta Skog 14/2013).
 - Export till BM-win: `D<körningsnr>.00A` (avdelningar) och `.00E` (huvud), samt CSV.
 - Dataskydd: data sparas i två lagringar i enheten, 60 automatiska versioner, påminnelse om säkerhetskopia och delning via delningsmenyn. Valfri automatisk kopiering till OneDrive (se nedan).
 
