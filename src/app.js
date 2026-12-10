@@ -118,7 +118,7 @@ let ritaNyckel='';
 function rita(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.go===vy.sida || (vy.sida==='avd'&&b.dataset.go==='start')));
   $('#titel').textContent = S.objekt.fastighet || 'Fältstöd';
-  $('#undertitel').textContent = vy.sida==='avd' && getAvd() ? 'Avdelning '+(getAvd().nr||'?') : vy.sida==='hjalp' ? 'Instruktion' : 'Skoglig inventering';
+  $('#undertitel').textContent = vy.sida==='avd' && getAvd() ? 'Avdelning '+(getAvd().nr||'?') : vy.sida==='hjalp' ? 'Instruktion' : vy.sida==='karta' ? 'Karta' : 'Skoglig inventering';
   $('#tillbaka').hidden = vy.sida!=='avd' && vy.sida!=='hjalp';
   const m = $('main');
   if (vy.sida==='start') m.innerHTML = vStart();
@@ -126,9 +126,11 @@ function rita(){
   else if (vy.sida==='res') m.innerHTML = vRes();
   else if (vy.sida==='inst') { m.innerHTML = vInst(); ritaBilder(); }
   else if (vy.sida==='hjalp') m.innerHTML = vHjalp();
+  else if (vy.sida==='karta' && typeof kartaVisa==='function') kartaVisa(m);
   else { vy.sida='start'; return rita(); }
+  document.body.classList.toggle('kartlage', vy.sida==='karta');
   const nyckel = vy.sida+'|'+(vy.sida==='avd'?vy.avd:'');
-  if (nyckel!==ritaNyckel) window.scrollTo(0,0);
+  if (nyckel!==ritaNyckel && vy.sida!=='karta') window.scrollTo(0,0);
   ritaNyckel = nyckel;
 }
 
@@ -160,6 +162,7 @@ function vAvd(){
     <div><label for="a-agoslag">Ägoslag</label><select id="a-agoslag" data-a="agoslag" data-rerender>${Object.entries(BM_AGOSLAG).map(([k,t])=>`<option value="${k}" ${k===a.agoslag?'selected':''}>${esc(t)} (${k})</option>`).join('')}</select></div>`;
   if (arSkog(a)) h += `
     <div><label for="a-hkl">Huggningsklass</label><select id="a-hkl" data-a="hkl">${HKL.map(k=>`<option value="${k}" ${k===a.hkl?'selected':''}>${k?esc(k+' – '+HKLTEXT[k]):''}</option>`).join('')}</select></div>`;
+  if (typeof kartaAvdRad==='function') h += kartaAvdRad(a);
   h += `</div><details class="fler" ${arSkog(a)?'':'open'}><summary>${arSkog(a)?'BM-uppgifter, åtgärd och anteckning':'Anmärkning och anteckning'}</summary><div class="grid">`;
   if (arSkog(a)) h += `
     <div><label for="a-terrang">Avstånd terrängtr. (100 m)</label><input id="a-terrang" data-a="terrang" value="${esc(a.terrang)}" inputmode="numeric"></div>
@@ -196,7 +199,7 @@ function vAvd(){
       <div><label for="y-alder">Ålder (år)</label><input id="y-alder" data-y="alder" value="${esc(y.alder)}" inputmode="numeric"></div>
       <div><label for="y-mark">Markbeskrivning</label><input id="y-mark" data-y="mark" value="${esc(y.mark)}"></div>
       <div><label for="y-skv">Skogsvård</label><input id="y-skv" data-y="skv" value="${esc(y.skv)}"></div>
-      <div class="wide"><label for="y-anm">Anm (yta)</label><input id="y-anm" data-y="anm" value="${esc(y.anm)}"></div></div>
+      <div class="wide"><label for="y-anm">Anm (yta)</label><input id="y-anm" data-y="anm" value="${esc(y.anm)}"></div>${typeof kartaYtaRad==='function'?kartaYtaRad(a,y):''}</div>
       <div id="ytmsg"></div>
       <div class="row" style="margin-top:12px;justify-content:space-between">
         <button data-act="forraYta" ${vy.yta===0?'disabled':''}>‹ Föregående</button>
@@ -338,6 +341,7 @@ function vHjalp(){
    <li>Tryck <b>Alla BM-filer (zip)</b> under Resultat → Till BM-win och skicka zip-filen till datorn, till exempel via e-post eller OneDrive.</li><li>Packa upp filerna i <b>BM-win:s datamapp</b>, samma mapp som dina andra körningar ligger i (filer som D1460001.00A). Då visas körningen i BM-win under <b>Välj körningsnummer</b>.</li>
    <li>Röda meddelanden ovanför knapparna visar vad som saknas, till exempel areal eller ålder.</li>
    <li>CSV-filerna öppnas i Excel, och <b>Skriv ut / PDF</b> ger en utskrift av fältuppgifterna.</li></ol>`)}
+  ${typeof kartaHjalp==='function'?kartaHjalp(st):''}
   ${st('Bra att veta',`
    <ul><li>Uppe till höger står <b>Sparat</b> och klockslag. Står det <b>EJ SPARAT!</b> ska du skicka en kopia direkt.</li>
    <li>Appen uppdateras automatiskt nästa gång du öppnar den med täckning.</li>
@@ -559,6 +563,7 @@ function odRuta(){
    <div class="row">${od.behoverInlogg?'<button class="pri" data-act="odLogin">Logga in till OneDrive</button>':'<button class="pri" data-act="odNu">Kopiera till OneDrive nu</button>'}</div></section>`;
 }
 
+/*KARTA*/
 // ==== HÄNDELSER ====
 document.addEventListener('input', e=>{
   const t=e.target, a=getAvd();
