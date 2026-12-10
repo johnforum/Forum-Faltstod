@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fältstöd skoglig inventering</title>
+<meta name="claude:search" content="Offline-app för skoglig inventering med beståndsmetoden. Man matar in grundyta, höjd och diameter per trädslag på provytor och får volym per hektar, trädslagsblandning och medeldiameter per avdelning. Ser ut som en grön klavebok för mobilen med export till CSV.">
+<meta name="theme-color" content="#1f4d2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Fältstöd">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<header><button id="tillbaka" data-act="tillbaka" aria-label="Tillbaka" hidden>‹</button><div style="flex:1;min-width:0"><h1 id="titel">Fältstöd</h1><div class="sub" id="undertitel">Skoglig inventering</div></div><div class="sub" id="sparstatus" aria-live="polite"></div></header>
+<div id="lagringsfel" hidden style="background:#b3261e;color:#fff;padding:10px 16px;font-weight:600">Data kunde inte sparas i enheten! Ladda ner en säkerhetskopia direkt (Inställningar).</div>
+<main></main>
+<nav><button data-go="start">Avdelningar</button><button data-go="res">Resultat</button><button data-go="inst">Inställningar</button></nav>
+<script src="config.js"></script>
+<script>
+/*CALC*/
+</script>
+<script>
+/*APP*/
+</script>
+</body>
+</html>
