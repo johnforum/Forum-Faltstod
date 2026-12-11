@@ -66,38 +66,56 @@ function osmUppd(){
 }
 function attrUppd(){
   const delar=[]; if (K.osmPa && navigator.onLine) delar.push('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragsgivare');
-  if (navigator.onLine && K.wmsPa.length) delar.push('© Skogsstyrelsen');
+  if (navigator.onLine && K.wmsPa.some(id=>{ const w=WMS_LAGER.find(x=>x[0]===id); return w&&!w[7]; })) delar.push('© Skogsstyrelsen');
+  if (navigator.onLine && K.wmsPa.includes('jbb')) delar.push('© Jordbruksverket');
   let at=K.el.querySelector('.kattr'); if (delar.length){ if(!at){ at=document.createElement('div'); at.className='kattr'; K.el.appendChild(at); } at.innerHTML=delar.join(' · '); } else if (at) at.remove();
 }
 // Skogsstyrelsens öppna WMS-tjänster (CC0). Bara online, av som standard, inget hämtas när de är släckta.
 const SKS_WMS='https://geodpags.skogsstyrelsen.se/arcgis/services/Geodataportal/';
 const SKS_BILD='https://geodata.skogsstyrelsen.se/arcgis/services/Publikt/';
 // [id, namn, tjänst (MapServer i Geodataportal, eller full ImageServer-adress), stil (rasterfunktion), förklaring]
-const WMS_LAGER=[['avv','Avverkningsanmälningar','GeodataportalVisaAvverkningsanmalan'],['utf','Utförda avverkningar','GeodataportalVisaUtfordavverkning'],['nyck','Nyckelbiotoper','GeodataportalVisaNyckelbiotop'],['natv','Objekt med naturvärden','GeodataportalVisaNaturvarde'],['sump','Sumpskogar','GeodataportalVisaSumpskog'],
-  ['hojd','Trädhöjd (laser, 1 m-rutor)', SKS_BILD+'Tradhojd_3_2/ImageServer/WMSServer', 'SKS_Tradhojd_rod', 'grönt = låga träd, gult = medel, rött = höga'],
-  ['mhojd','Medelhöjd (skogliga grunddata)', SKS_BILD+'SkogligaGrunddata_3_1/ImageServer/WMSServer', 'Medelhojd_gulrod', 'grundytevägd medelhöjd: grönt = låg, rött = hög'],
-  ['vol','Volym (skogliga grunddata)', SKS_BILD+'SkogligaGrunddata_3_1/ImageServer/WMSServer', 'Volym_gron', 'm³sk/ha: ljust gult = lite, mörkgrönt = mycket']];
-const wmsAdress=t=>/^https:/.test(t)?t:SKS_WMS+t+'/MapServer/WMSServer';
+// [id, namn, tjänst(er), stil (rasterfunktion), förklaring, tänkbara lagernamn]. Adresser enligt Skogsstyrelsens och Geodirekts listor.
+const WMS_LAGER=[['avv','Avverkningsanmälningar','GeodataportalVisaAvverkningsanmalan','','',['0','Avverkningsanmalan_Skogsstyrelsen']],
+  ['utf','Utförda avverkningar','GeodataportalVisaUtfordavverkning','','',['UtfordAvverkning_Skogsstyrelsen','1','0']],
+  ['nyck','Nyckelbiotoper (Skogsstyrelsen)','GeodataportalVisaNyckelbiotop','','',['Nyckelbiotop_Skogsstyrelsen','0']],
+  ['nyckS','Nyckelbiotoper (storskogsbruket)','GeodataportalVisaSkogsbruknyckelbiotop','','',['0','Skogsbruknyckelbiotop_Skogsstyrelsen']],
+  ['natv','Objekt med naturvärden',['GeodataportalVisaObjektnaturvarde','GeodataportalVisaNaturvarde'],'','',['0','Objektnaturvarde_Skogsstyrelsen','Naturvarde_Skogsstyrelsen']],
+  ['sump','Sumpskogar','GeodataportalVisaSumpskog','','',['Sumpskog_Skogsstyrelsen','0']],
+  ['biot','Biotopskydd','GeodataportalVisaBiotopskydd','','',['Biotopskydd_Skogsstyrelsen','0']],
+  ['nva','Naturvårdsavtal','GeodataportalVisaNaturvardsavtal','','',['Naturvardsavtal_Skogsstyrelsen','0']],
+  // Skogliga grunddata via ArcGIS REST exportImage (samma tjänst som pcSKOG använder). Fungerar bara om tjänsten är öppen utan inloggning.
+  ['mhojd','Medelhöjd (skogliga grunddata)', SKS_BILD+'SkogligaGrunddata_3_1/ImageServer/WMSServer', 'Medelhojd_rod', 'grundytevägd medelhöjd, låg till hög',[],['Medelhojd_rod','Medelhojd_gulrod','Medelhojd_gron']],
+  ['vol','Volym (skogliga grunddata)', SKS_BILD+'SkogligaGrunddata_3_1/ImageServer/WMSServer', 'Volym_rod', 'm³sk/ha, lite till mycket',[],['Volym_rod','Volym_gron']],
+  ['mdiam','Medeldiameter (skogliga grunddata)', SKS_BILD+'SkogligaGrunddata_3_1/ImageServer/WMSServer', 'Medeldiameter_rod', 'grundytevägd medeldiameter, klen till grov',[],['Medeldiameter_rod','Medeldiameter_gulrod','Medeldiameter_gron']],
+  ['gy','Grundyta (skogliga grunddata)', SKS_BILD+'SkogligaGrunddata_3_1/ImageServer/WMSServer', 'Grundyta_rod', 'm²/ha, låg till hög',[],['Grundyta_rod','Grundyta_gulrod','Grundyta_gron']],
+  // Jordbruksverkets INSPIRE-WMS (GeoServer)
+  ['jbb','Jordbruksblock (senaste året)','https://epub.sjv.se/inspire/inspire/ows','','',['senaste_arslager_block','inspire:senaste_arslager_block','arslager_block'],null,'sjv']];
+const wmsAdress=t=>/^https:/.test(t)?t:SKS_WMS+t+'/MapServer/WmsServer';
 async function wmsLagerNamn(tjanst){
-  // Läs lagernamnen ur GetCapabilities en gång (sparas). Går det inte används lager 0.
-  const nyckel='faltstodkarta.wmsnamn.'+tjanst, sparat=localStorage.getItem(nyckel); if (sparat) return sparat;
-  try { const r=await fetch(wmsAdress(tjanst)+'?request=GetCapabilities&service=WMS&version=1.1.1'); const x=new DOMParser().parseFromString(await r.text(),'text/xml');
+  // Läs lagernamnen ur GetCapabilities (sparas). Går det inte (t.ex. CORS) prövas de kända namnen.
+  const nyckel='faltstodkarta.wmsnamn2.'+tjanst, sparat=localStorage.getItem(nyckel); if (sparat) return sparat.split(',');
+  try { const r=await fetch(wmsAdress(tjanst)+'?request=GetCapabilities&service=WMS'); const x=new DOMParser().parseFromString(await r.text(),'text/xml');
     const namn=[...x.getElementsByTagName('Layer')].filter(l=>!l.getElementsByTagName('Layer').length).map(l=>{ const n=[...l.children].find(c=>c.tagName==='Name'); return n&&n.textContent.trim(); }).filter(Boolean);
-    if (namn.length){ localStorage.setItem(nyckel, namn.join(',')); return namn.join(','); } } catch(e){}
-  return '0';
+    if (namn.length){ localStorage.setItem(nyckel, namn.join(',')); return namn; } } catch(e){}
+  return [];
 }
-// Skogsstyrelsens lager prövas på flera sätt (WMS 1.1.1, WMS 1.3.0, ArcGIS REST). Det sätt som fungerar sparas per lager.
-function sksVarianter(tjanst, stil, layers){
-  const wms=wmsAdress(tjanst), rest=wms.replace('/arcgis/services/','/arcgis/rest/services/').replace(/\/WMSServer$/,''), bild=/ImageServer/.test(wms);
+function sksVarianter(post, capsNamn){
+  const [,,tj,stil,,namnLista,funktioner]=post, tjanster=[].concat(tj), ut=[];
   const q=o=>Object.entries(o).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
-  const v11=b=>wms+'?'+q({service:'WMS',request:'GetMap',version:'1.1.1',layers,styles:stil||'',srs:'EPSG:3006',bbox:b.join(','),width:512,height:512,format:'image/png',transparent:'true'});
-  const v13=b=>wms+'?'+q({service:'WMS',request:'GetMap',version:'1.3.0',layers,styles:stil||'',crs:'EPSG:3006',bbox:[b[1],b[0],b[3],b[2]].join(','),width:512,height:512,format:'image/png',transparent:'true'});
-  const r=b=>rest+(bild?'/exportImage?':'/export?')+q(Object.assign({bbox:b.join(','),bboxSR:3006,imageSR:3006,size:'512,512',format:bild?'png':'png32',transparent:'true',f:'image'}, bild&&stil?{renderingRule:JSON.stringify({rasterFunction:stil})}:{}));
-  return bild ? [['rest',r],['wms11',v11],['wms13',v13]] : [['wms11',v11],['wms13',v13],['rest',r]];
+  for (const t of tjanster){ const wms=wmsAdress(t), rest=wms.replace('/arcgis/services/','/arcgis/rest/services/').replace(/\/W[Mm][Ss]Server$/,''), bild=/ImageServer/.test(wms);
+    const namn=[...new Set([...(capsNamn[t]||[]), ...namnLista])];
+    const r=(medStil)=>b=>rest+(bild?'/exportImage?':'/export?')+q(Object.assign({bbox:b.join(','),bboxSR:3006,imageSR:3006,size:'512,512',format:bild?'png':'png32',transparent:'true',f:'image'}, bild&&medStil&&stil?{renderingRule:JSON.stringify({rasterFunction:stil})}:{}));
+    const v13=(n,st)=>b=>wms+'?'+q({service:'WMS',request:'GetMap',version:'1.3.0',layers:n,styles:st,crs:'EPSG:3006',bbox:[b[1],b[0],b[3],b[2]].join(','),width:512,height:512,format:'image/png',transparent:'true'});
+    const v11=(n,st)=>b=>wms+'?'+q({service:'WMS',request:'GetMap',version:'1.1.1',layers:n,styles:st,srs:'EPSG:3006',bbox:b.join(','),width:512,height:512,format:'image/png',transparent:'true'});
+    if (funktioner){ for (const f of funktioner) for (const m of ['Omdrev=2','']){ ut.push([t+'|rest|'+f+(m?'|'+m:''), b=>rest+'/exportImage?'+q(Object.assign({bbox:b.join(','),bboxSR:3006,imageSR:3006,size:'512,512',format:'png',transparent:'true',interpolation:'RSP_BilinearInterpolation',renderingRule:JSON.stringify({rasterFunction:f}),f:'image'}, m?{mosaicRule:JSON.stringify({where:m})}:{}))]); } continue; }
+    if (bild) ut.push([t+'|rest|stil', r(true)]);
+    for (const n of namn){ if (stil) ut.push([t+'|13|'+n+'|stil', v13(n,stil)]); ut.push([t+'|13|'+n, v13(n,'')]); ut.push([t+'|11|'+n, v11(n,'')]); }
+    if (!bild && /arcgis/.test(wms)) ut.push([t+'|rest', r(false)]); }
+  return ut;
 }
 function SksLager(){ return L.TileLayer.extend({
-  initialize(o){ L.TileLayer.prototype.initialize.call(this,'',o); const spar=localStorage.getItem('faltstodkarta.sksv.'+o.lid); this._vi=Math.max(0,o.varianter.findIndex(v=>v[0]===spar)); this._fel=0; this._ok=false;
-    this.on('tileload',()=>{ if(!this._ok){ this._ok=true; localStorage.setItem('faltstodkarta.sksv.'+o.lid, o.varianter[this._vi][0]); } this._fel=0; });
+  initialize(o){ L.TileLayer.prototype.initialize.call(this,'',o); const spar=localStorage.getItem('faltstodkarta.sksv2.'+o.lid); this._vi=Math.max(0,o.varianter.findIndex(v=>v[0]===spar)); this._fel=0; this._ok=false;
+    this.on('tileload',()=>{ if(!this._ok){ this._ok=true; localStorage.setItem('faltstodkarta.sksv2.'+o.lid, o.varianter[this._vi][0]); } this._fel=0; });
     this.on('tileerror',()=>{ if(this._ok || ++this._fel<2) return; this._fel=0;
       if (this._vi < o.varianter.length-1){ this._vi++; this.redraw(); } else if(!this._meddelat){ this._meddelat=true; ktoast(o.namn+' kunde inte hämtas från Skogsstyrelsen just nu.'); } }); },
   getTileUrl(c){ const tb=this._tileCoordsToNwSe(c), crs=this._map.options.crs, a=crs.project(tb[0]), z=crs.project(tb[1]);
@@ -105,10 +123,40 @@ function SksLager(){ return L.TileLayer.extend({
 async function wmsUppd(){
   const pa=navigator.onLine; K.wmsLager=K.wmsLager||{};
   for (const [id,namn,tjanst,stil] of WMS_LAGER){ const ska=pa && K.wmsPa.includes(id); let l=K.wmsLager[id];
-    if (ska && !l){ let layers=await wmsLagerNamn(tjanst); if (stil) layers=layers.split(',')[0]; if (!K.wmsPa.includes(id)) continue;
-      const SL=SksLager(); l=K.wmsLager[id]=new SL({lid:id, namn, varianter:sksVarianter(tjanst,stil,layers), tileSize:512, opacity:stil?0.6:0.8, zIndex:50, minZoom:7, maxZoom:21, updateWhenIdle:true, keepBuffer:0, className:'kwms'}); }
+    if (ska && !l){ const caps={}; for (const t of [].concat(tjanst)) caps[t]=await wmsLagerNamn(t); if (!K.wmsPa.includes(id)) continue;
+      const post=WMS_LAGER.find(w=>w[0]===id), SL=SksLager(); l=K.wmsLager[id]=new SL({lid:id, namn, varianter:sksVarianter(post,caps), tileSize:512, opacity:stil?0.6:0.8, zIndex:50, minZoom:7, maxZoom:21, updateWhenIdle:true, keepBuffer:0, className:'kwms'}); }
     if (l){ if (ska && !K.karta.hasLayer(l)) l.addTo(K.karta); else if (!ska && K.karta.hasLayer(l)) K.karta.removeLayer(l); } }
   attrUppd();
+}
+// Tryck i kartan när jordbruksblocken är tända: fråga Jordbruksverket (GetFeatureInfo) om blocket på punkten.
+async function jbbInfo(ll){
+  if (!navigator.onLine || !K.wmsPa.includes('jbb') || !K.wmsLager || !K.wmsLager.jbb) return;
+  const m=K.karta, sz=m.getSize(), b=m.getBounds(), a=franLL(b.getSouthWest()), z=franLL(b.getNorthEast()), pt=m.latLngToContainerPoint(ll);
+  const spar=localStorage.getItem('faltstodkarta.sksv2.jbb')||'', lag=(spar.split('|')[2])||'senaste_arslager_block';
+  const q=fmt=>'https://epub.sjv.se/inspire/inspire/ows?'+Object.entries({service:'WMS',request:'GetFeatureInfo',version:'1.3.0',layers:lag,query_layers:lag,styles:'',crs:'EPSG:3006',bbox:[a[1],a[0],z[1],z[0]].join(','),width:sz.x,height:sz.y,i:Math.round(pt.x),j:Math.round(pt.y),info_format:fmt,feature_count:3}).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+  const pop=L.popup({maxWidth:260, autoPan:false}).setLatLng(ll).setContent('Jordbruksblock: hämtar…').openOn(m);
+  try { const r=await fetch(q('application/json')); const j=await r.json(); const f=(j.features||[]);
+    if (!f.length){ pop.setContent('Inget jordbruksblock här.'); return; }
+    pop.setContent(f.map(x=>{ const p=x.properties||{}, ks=Object.keys(p);
+      const ag=ks.find(k=>/agoslag|ägoslag|markslag|markanv/i.test(k)), id=ks.find(k=>/blockid|^block/i.test(k)), ar=ks.find(k=>/areal|area|ha$/i.test(k));
+      const rader=ag||id ? [ag&&['Ägoslag',p[ag]], id&&['Block',p[id]], ar&&['Areal',p[ar]]].filter(Boolean) : ks.filter(k=>!/geom|shape|fid/i.test(k)).slice(0,6).map(k=>[k,p[k]]);
+      return '<b>Jordbruksblock</b><br>'+rader.map(([k,v])=>esc(k)+': <b>'+esc(String(v))+'</b>').join('<br>'); }).join('<hr>'));
+  } catch(e){ pop.setContent('Uppgifterna kunde inte läsas direkt i appen. <a href="'+q('text/html')+'" target="_blank" rel="noopener">Öppna blockets uppgifter</a>'); }
+}
+const kortV=v=>v.replace(/^https:.*Publikt\//,'');
+async function sksTest(){
+  const ut=K.el.querySelector('.ksksTest'); if(!ut) return; if(!navigator.onLine){ ut.innerHTML='<p class="mut">Ingen nätanslutning.</p>'; return; }
+  const c=franLL(K.karta.getCenter()), b=[c[0]-1000,c[1]-1000,c[0]+1000,c[1]+1000].map(x=>x.toFixed(0));
+  const bild=u=>new Promise(r=>{ const im=new Image(), t=setTimeout(()=>{ im.src=''; r('tidsgräns'); },10000); im.onload=()=>{ clearTimeout(t); r(im.naturalWidth>1?'ok':'tom bild'); }; im.onerror=()=>{ clearTimeout(t); r('fel'); }; im.src=u; });
+  const rader=[]; const visa=()=>{ ut.innerHTML='<div style="font-size:13px;line-height:1.35;word-break:break-all">'+rader.join('')+'</div>'; };
+  for (const post of WMS_LAGER){ const [id,namn,tj]=post; rader.push('<p><b>'+esc(namn)+'</b>: prövar…</p>'); visa();
+    const caps={}; for (const t of [].concat(tj)) caps[t]=await wmsLagerNamn(t);
+    const vs=sksVarianter(post,caps); let hit=null, forsta='';
+    for (const [vid,f] of vs){ const u=f(b), r=await bild(u); if (r==='ok'){ hit=vid; break; }
+      if(!forsta){ forsta=vid.replace(/^https:.*Publikt\//,'')+' → '+r; try { const svar=await fetch(u); const typ=svar.headers.get('content-type')||''; forsta+=' (HTTP '+svar.status+', '+typ+(/xml|html|json|text/.test(typ)?': '+(await svar.text()).replace(/\s+/g,' ').slice(0,160):'')+')'; } catch(e){ forsta+=' (svaret kan inte läsas: '+(e.message||e)+')'; } } }
+    if (hit){ localStorage.setItem('faltstodkarta.sksv2.'+id, hit); if (K.wmsLager&&K.wmsLager[id]){ K.karta.removeLayer(K.wmsLager[id]); delete K.wmsLager[id]; } }
+    rader[rader.length-1]='<p><b>'+esc(namn)+'</b>: '+(hit?'✓ fungerar ('+esc(hit.replace(/^https:.*Publikt\//,''))+')':'✗ fungerar inte. Första försöket: '+esc(forsta))+'</p>'; visa(); }
+  rader.push('<p class="mut">Ta gärna en skärmbild av listan och skicka den.</p>'); visa(); wmsUppd();
 }
 window.addEventListener('online', ()=>{ if(K){ osmUppd(); wmsUppd(); } }); window.addEventListener('offline', ()=>{ if(K){ osmUppd(); wmsUppd(); } });
 
@@ -142,7 +190,7 @@ function kartaSkapa(m){
     const v=K.etikettVy, sz=karta.getSize(); if (v && v.z===karta.getZoom() && karta.latLngToContainerPoint(v.c).distanceTo(sz.divideBy(2)) < Math.min(sz.x,sz.y)*0.25) return;
     ritaEtiketter(); });
   karta.on('move', ()=>{ if(K.lage==='rita'||K.lage==='andra') uppdSikte(); });
-  karta.on('click', e=>{ if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && K.valdLinje){ K.valdLinje=null; ritaAvdLager(); ritaVerktyg(); } });
+  karta.on('click', e=>{ if(K.lage==='normal') jbbInfo(e.latlng); if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && K.valdLinje){ K.valdLinje=null; ritaAvdLager(); ritaVerktyg(); } });
   karta.on('dragstart', ()=>{ if(K.folj){ K.folj=false; gpsKnapp(); vakenUppd(); } });
   osmUppd(); if (K.wmsPa.length) wmsUppd();
   laddaPaket().then(()=>{ if(!localStorage.getItem('faltstod.kartvy')) zoomaAllt(); });
@@ -258,7 +306,7 @@ function ritaAvdLager(){
   const r=K.rend, normal=K.lage==='normal';
   K.ytor.forEach(y=>{ const a=y.avd, vald = (a && K.valdAvd===a.id) || K.valdYta===y;
     const pg=L.polygon(geomLL(y.g), {renderer:r, stroke:vald, color:'#fff', weight:2, fillColor:a?avdFarg(a):'#ff1744', fillOpacity: vald?Math.max(K.fyll,0.3)+0.15 : a?K.fyll:Math.max(K.fyll,0.14), interactive:normal});
-    pg.on('click', e=>{ if(K.lage!=='normal') return; L.DomEvent.stopPropagation(e); K.bekr=null;
+    pg.on('click', e=>{ if(K.lage!=='normal') return; L.DomEvent.stopPropagation(e); K.bekr=null; jbbInfo(e.latlng);
       K.klickYta=y; if (y.avd){ K.valdAvd=y.avd.id; K.valdYta=null; } else { K.valdAvd=null; K.valdYta=y; K.nyNr=nastaNr(); } ritaAvdLager(); ritaVerktyg(); });
     pg.addTo(K.avdGrupp); });
   S.linjer.forEach(l=>{ if (K.lage==='andra' && K.red && K.red.id===l.id) return;
@@ -564,6 +612,7 @@ function kartKlick(e){
     case 'avdTabell': vy={sida:'start',avd:null,yta:0,bekr:null}; return rita();
     case 'bakgrund': return bytBakgrund();
     case 'kartPdf': return kartPdf();
+    case 'sksTest': return sksTest();
     case 'valjBakgrund': K.bakgrund=b.dataset.id; localStorage.setItem('faltstodkarta.bakgrund', K.bakgrund); visaLagerPaket(); return visaPanel();
     case 'fyllning': K.fyll = K.fyll===0?0.2 : K.fyll<0.3?0.4 : K.fyll<0.5?0.65 : 0; localStorage.setItem('faltstodkarta.fyll2', K.fyll); ritaAvdLager(); return ritaVerktyg();
     // Ny linje
@@ -711,7 +760,9 @@ async function visaPanel(){
    <p class="mut" style="margin-top:4px">Positionerna finns kvar när de är släckta. I PDF-utskriften väljer du provytor separat (normalt av).</p>
    <h3>Översiktskarta</h3><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="osm" ${K.osmPa?'checked':''} style="width:22px;min-height:22px"> Visa OpenStreetMap under ortofotot när det finns nät</label>
    <p class="mut" style="margin-top:4px">Används för att hitta rätt och för att se var ortofotot finns. Den hämtas bara medan du tittar och sparas inte, så utan nät syns bara kartpaketen.</p>
-   <h3>Skogsstyrelsens lager</h3>${WMS_LAGER.map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
+   <h3>Skogsstyrelsens lager</h3>${WMS_LAGER.filter(w=>!w[7]).map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
+   <h3>Jordbruksverkets lager</h3>${WMS_LAGER.filter(w=>w[7]==='sjv').map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
+   <div class="row"><button data-k="sksTest">Testa lagren (Skogsstyrelsen och Jordbruksverket)</button></div><div class="ksksTest"></div>
    <p class="mut" style="margin-top:4px">Hämtas direkt från Skogsstyrelsen (öppna data) och bara när det finns nät. Släckta lager hämtar ingenting. De syns från översiktsnivå och inåt, men kommer inte med i PDF-utskriften.</p>
    ${utskriftPanel()}
    <h3>Färger på avdelningarna</h3><p class="mut" style="margin-top:0">Som i pcSKOG: efter huggningsklass för skogsmark och efter ägoslag för övrig mark. Knappen <b>Färg</b> i verktygsraden ändrar hur starka färgerna är.</p>${farglista()}
@@ -1366,7 +1417,7 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <p><b>Ändra en linje.</b> I redigeringen trycker du på linjen. Byt linjetyp i listan, <b>Dela linje vid siktet</b>, <b>Ta bort linje</b> eller <b>Ändra brytpunkter</b>. Där trycker du på en brytpunkt (blir röd), flyttar kartan och trycker <b>Flytta hit</b>, eller puttar den med pilarna. Anslutande linjer följer med när en gemensam brytpunkt flyttas. Ytor och arealer räknas om direkt. <b>Ångra</b> finns i redigeringen, och appen sparar en version före varje redigering (Inställningar → Återställ tidigare version). Sökavståndet ställer du in under ☰ → Ritverktyg.</p>
    <p><b>Provytor.</b> Tryck ◎ för att visa din position. Stå på provytan och tryck <b>+ Provyta här</b>; en ny yta skapas i den avdelning du står i, med GPS-positionen. I ytformuläret kan du också trycka <b>Spara ytans GPS-position</b>.</p>
    <p><b>Flera bakgrundskartor.</b> Ortofoto och topografisk karta (GeoTIFF) läses in som var sitt kartpaket. Ge dem tydliga namn, till exempel Orto och Topo. När båda är ikryssade visas en i taget, och knappen <b>▦</b> på kartan växlar mellan dem. Gränser och linjer syns hela tiden. Båda följer med när du trycker Skicka objekt + karta.</p>
-   <p><b>Skogsstyrelsens lager.</b> Under ☰ → Skogsstyrelsens lager kan du tända avverkningsanmälningar, utförda avverkningar, nyckelbiotoper, objekt med naturvärden och sumpskogar, och dessutom trädhöjd från laserskanning samt medelhöjd och volym från skogliga grunddata. Höjd- och volymlagren visas som färgskalor (förklaringen står bredvid lagret). De ger en bild av skogen men ersätter inte mätningar i fält. Lagren hämtas direkt från Skogsstyrelsen och kräver nät. Alla är släckta från början, och ett släckt lager hämtar ingenting. Lagren följer inte med när du är utan nät och kommer inte med i PDF-utskriften. Klicka i Skogens karta på Skogsstyrelsens webbplats om du behöver detaljer om ett objekt.</p>
+   <p><b>Skogsstyrelsens lager.</b> Under ☰ → Skogsstyrelsens lager kan du tända avverkningsanmälningar, utförda avverkningar, nyckelbiotoper, objekt med naturvärden, sumpskogar, biotopskydd och naturvårdsavtal, samt medelhöjd, medeldiameter, grundyta och volym från skogliga grunddata. Under Jordbruksverkets lager finns jordbruksblocken från senaste året. När de är tända kan du trycka i kartan för att se blockets ägoslag (åker eller bete) och blocknummer (färgskalor som ger en bild av skogen men inte ersätter mätningar). Dessa fyra fungerar bara om Skogsstyrelsen släpper fram dem utan inloggning. Lagren hämtas direkt från Skogsstyrelsen och kräver nät. Alla är släckta från början, och ett släckt lager hämtar ingenting. Lagren följer inte med när du är utan nät och kommer inte med i PDF-utskriften. Vissa lager, till exempel nyckelbiotoper, ritas bara när du har zoomat in. Om ett lager inte syns kan du trycka på <b>Testa lagren</b>, så prövar appen alla sätt att hämta lagren där kartan står och visar resultatet. Klicka i Skogens karta på Skogsstyrelsens webbplats om du behöver detaljer om ett objekt.</p>
    <p><b>Provytor i kartan.</b> När du sparar en provytas GPS-position blir den en numrerad punkt i kartan. Under ☰ → Provytor tänder och släcker du punkterna, så att kartan inte blir plottrig. Positionerna finns kvar och följer med i exporten. I PDF-utskriften är provytorna normalt avstängda, så att avdelningsnummer och huggningsklass syns tydligt. Kryssa i ”Ta med provytor” om du vill ha dem med.</p>
    <p><b>Kompass.</b> När kartan följer dig visar pilen vid GPS-punkten åt vilket håll telefonen pekar, även när du står still. Riktningen är rättad för missvisning och kartans rutnät (SWEREF 99 TM), så pilen stämmer mot kartan. iPhone/iPad frågar en gång om appen får använda rörelse och orientering: svara Tillåt. Kompassen störs av metall och magneter (till exempel ett fodral med magnetlås) och behöver ibland kalibreras genom att telefonen vrids i en åtta.</p>
    <p><b>Översiktskarta och ortofoto i rutor.</b> När det finns nät visas OpenStreetMap som översiktskarta under ortofotot (stängs av under ☰). Den hämtas bara medan du tittar och finns inte utan nät. Ortofoto från Lantmäteriets STAC kan läsas in som många rutor (GeoTIFF) på en gång, utan att slås ihop i QGIS först. Rutorna blir ett kartpaket, och i översikten syns ett rött rutnät som visar var det finns ortofoto.</p>
