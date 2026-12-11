@@ -3,9 +3,9 @@
    PICTURE: stora levande resultat (m³sk/ha, trädslagsstapel) överst i varje avdelning.
    COLOUR and TYPE: skogsgrön #1f4d2b, ljus barkbeige-vit, märkfärg orange #f26b1d; systemtypsnitt (fungerar offline).
    LAYOUT: en kolumn, stora tryckytor, klistrad navigering nederst. */
-:root{color-scheme:light dark;--bg:#f6f7f3;--card:#fff;--ink:#14201a;--mut:#5b6a60;--line:#d8ddd5;--g:#1f4d2b;--g2:#2f6b3d;--acc:#f26b1d;--accbg:#fff1e8;
+:root{color-scheme:light dark;--bg:#f6f7f3;--card:#fff;--ink:#14201a;--mut:#5b6a60;--line:#d8ddd5;--g:#002D70;--g2:#2f7a45;--skog:#2f7a45;--glank:#002D70;--acc:#f26b1d;--accbg:#fff1e8;
 --T:#c0703a;--G:#1f6b3a;--B:#c9b13b;--L:#7fae4a;--C:#8a5a9a;--E:#6b4a2b;--F:#3d7fa8}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1410;--card:#162019;--ink:#e9efe9;--mut:#9db0a3;--line:#2a3a2f;--g2:#5fae72;--accbg:#3a2211}}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1410;--card:#162019;--ink:#e9efe9;--mut:#9db0a3;--line:#2a3a2f;--g:#0b3a85;--g2:#5fae72;--skog:#2f7a45;--glank:#9cb7e6;--accbg:#3a2211}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#0e1410;--card:#162019;--ink:#e9efe9;--mut:#9db0a3;--line:#2a3a2f;--g2:#5fae72;--accbg:#3a2211}:root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
@@ -26,7 +26,7 @@ input.warn{border-color:var(--acc);background:var(--accbg)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .grid .wide{grid-column:1/-1}
 button{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:8px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-button.pri{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
+button.pri{background:var(--skog);border-color:var(--skog);color:#fff;font-weight:600}
 button.danger{color:#b3261e;border-color:#e3b3ae}
 button.confirm{background:#b3261e;color:#fff;border-color:#b3261e}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -71,9 +71,16 @@ nav button.on{background:var(--g);color:#fff}
 .hjalp p,.hjalp li{line-height:1.5}
 .hjalp ol,.hjalp ul{padding-left:22px;margin:8px 0}
 .hjalp li{margin-bottom:6px}
-button.lank{background:none;border:0;padding:0;min-height:0;color:var(--g);text-decoration:underline;font:inherit;cursor:pointer}
+button.lank{background:none;border:0;padding:0;min-height:0;color:var(--glank);text-decoration:underline;font:inherit;cursor:pointer}
 a.knapp{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1.5px solid var(--line);border-radius:8px;color:var(--ink);font-size:16px;text-decoration:none}
 .steg{position:sticky;top:0;z-index:4;display:flex;gap:6px;padding:8px 0;margin:-4px 0 8px;background:var(--bg)}
 .steg button{flex:1;min-height:40px;padding:4px 6px;font-size:14px;font-weight:600;border:1.5px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 details.fler{margin-top:10px}
-details.fler>summary{font-weight:600;min-height:36px;cursor:pointer;color:var(--g)}
+details.fler>summary{font-weight:600;min-height:36px;cursor:pointer;color:var(--glank)}
+
+/* Forum-profil: logga i sidhuvudet och en granrad under */
+header{position:relative}
+header::after{content:'';position:absolute;left:0;right:0;bottom:-14px;height:14px;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='36' height='14' viewBox='0 0 36 14'><path d='M6 0 1 7h3L0 13h12L8 7h3z M24 2 20 8h2.5L19 13h10l-3.5-5H28z' fill='%232f7a45'/><rect x='0' y='13' width='36' height='1' fill='%231f5a33'/></svg>") repeat-x;pointer-events:none;z-index:3}
+header .logga{height:44px;width:auto;flex:none;margin-right:2px}
+main{padding-top:24px}
+@media print{header::after{display:none}}
