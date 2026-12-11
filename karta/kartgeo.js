@@ -208,6 +208,11 @@ function kmlLas(text){
   const koord=el=>{ const c=T(el,'coordinates')[0]; return c ? c.textContent.trim().split(/\s+/).map(t=>t.split(',').map(Number)).filter(p=>p.length>=2&&!isNaN(p[0])&&!isNaN(p[1])).map(p=>[p[0],p[1]]) : []; };
   const poly=el=>{ const yt=T(el,'outerBoundaryIs')[0], inre=T(el,'innerBoundaryIs'); return yt ? [koord(yt), ...inre.map(koord)].filter(r=>r.length>=3) : null; };
   const obj=[], falt=new Set(['name']);
+  // KML-stilar: färg (aabbggrr) per stil-id, och mappnamn (Folder) för att dela upp i lager.
+  const stilFarg={}; T(doc,'Style').forEach(st=>{ const id=st.getAttribute('id'); if(!id) return; const c=(T(st,'PolyStyle')[0]&&T(T(st,'PolyStyle')[0],'color')[0]) || (T(st,'LineStyle')[0]&&T(T(st,'LineStyle')[0],'color')[0]);
+    const v=c&&c.textContent.trim(); if(v && /^[0-9a-f]{8}$/i.test(v)) stilFarg['#'+id]='#'+v.slice(6,8)+v.slice(4,6)+v.slice(2,4); });
+  T(doc,'StyleMap').forEach(sm=>{ const id=sm.getAttribute('id'); const pr=T(sm,'Pair').find(x=>(T(x,'key')[0]||{}).textContent==='normal'); const u=pr&&T(pr,'styleUrl')[0]; if(id&&u&&stilFarg[u.textContent.trim()]) stilFarg['#'+id]=stilFarg[u.textContent.trim()]; });
+  const mappAv=el=>{ for(let e=el.parentElement; e; e=e.parentElement) if(e.localName==='Folder'){ const n=[...e.children].find(c=>c.localName==='name'); return n?n.textContent.trim():''; } return ''; };
   // pcSKOG använder egna objekttyper (<Schema parent="Placemark" name="S_lines_I"/>).
   const typer=new Set(['Placemark']); T(doc,'Schema').forEach(sc=>{ if(sc.getAttribute('parent')==='Placemark' && sc.getAttribute('name')) typer.add(sc.getAttribute('name')); });
   const pms=[...typer].flatMap(t=>T(doc,t));
@@ -223,7 +228,8 @@ function kmlLas(text){
     if (pm.getAttribute('id')){ p.kml_id=pm.getAttribute('id'); falt.add('kml_id'); }
     T(pm,'Data').forEach(d=>{ const n=d.getAttribute('name'), v=T(d,'value')[0]; if(n){ p[n]=v?v.textContent.trim():''; falt.add(n); } });
     T(pm,'SimpleData').forEach(d=>{ const n=d.getAttribute('name'); if(n){ p[n]=d.textContent.trim(); falt.add(n); } });
-    obj.push({g,p});
+    const su=barn(pm,'styleUrl')[0], farg=su?stilFarg[su.textContent.trim().replace(/^.*#/,'#')]:null;
+    obj.push({g,p,mapp:mappAv(pm),farg});
   }
   return {obj, falt:[...falt]};
 }

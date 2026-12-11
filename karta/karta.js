@@ -35,7 +35,7 @@ const RutLager = () => L.GridLayer.extend({ createTile(c, done){ const img=docum
 function kartaVisa(m){
   m.innerHTML='';
   if (typeof L==='undefined'){ m.innerHTML='<section class="card"><p>Kartan kunde inte laddas. Öppna appen med nät en gång och försök igen.</p></section>'; return; }
-  if (!K) kartaSkapa(m); else m.appendChild(K.el);
+  if (!K) kartaSkapa(m); else { m.appendChild(K.el); setTimeout(gpsAterupta, 0); }
   K.ytor=null; // objektet kan ha ändrats utanför kartan
   kartaLayout();
   K.karta.invalidateSize();
@@ -56,10 +56,13 @@ function kartaSkapa(m){
   K = {el, karta, paket:[], lagerPaket:{}, avdGrupp:L.layerGroup().addTo(karta), ytGrupp:L.layerGroup().addTo(karta), etiketter:L.layerGroup().addTo(karta), ritGrupp:L.layerGroup().addTo(karta), gpsGrupp:L.layerGroup().addTo(karta),
     lage:'normal', valdAvd:null, valdYta:null, valdLinje:null, ytor:null, hist:[], redHist:[], red:null, ltyp:+(localStorage.getItem('faltstodkarta.ltyp')||53), fyll:+(localStorage.getItem('faltstodkarta.fyll2')??0.4), bakgrund:localStorage.getItem('faltstodkarta.bakgrund'), rend, pts:[], gps:null, gpsWatch:null, folj:false, bekr:null, fastLage:localStorage.getItem('faltstodkarta.fast')||'normal', tryck:!pekskarm(), valtHorn:null, sikt:null, siktFast:null};
   try { const v=JSON.parse(localStorage.getItem('faltstod.kartvy')); if(v) karta.setView(v.c, v.z); } catch(e){}
-  karta.on('moveend', ()=>{ localStorage.setItem('faltstod.kartvy', JSON.stringify({c:karta.getCenter(), z:karta.getZoom()})); ritaEtiketter(); });
+  karta.on('moveend', ()=>{ localStorage.setItem('faltstod.kartvy', JSON.stringify({c:karta.getCenter(), z:karta.getZoom()}));
+    // Etiketterna ritas för en marginal runt skärmen, så små förflyttningar (t.ex. när kartan följer GPS:en) behöver ingen omritning.
+    const v=K.etikettVy, sz=karta.getSize(); if (v && v.z===karta.getZoom() && karta.latLngToContainerPoint(v.c).distanceTo(sz.divideBy(2)) < Math.min(sz.x,sz.y)*0.25) return;
+    ritaEtiketter(); });
   karta.on('move', ()=>{ if(K.lage==='rita'||K.lage==='andra') uppdSikte(); });
   karta.on('click', e=>{ if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && K.valdLinje){ K.valdLinje=null; ritaAvdLager(); ritaVerktyg(); } });
-  karta.on('dragstart', ()=>{ K.folj=false; });
+  karta.on('dragstart', ()=>{ if(K.folj){ K.folj=false; gpsKnapp(); vakenUppd(); } });
   laddaPaket().then(()=>{ if(!localStorage.getItem('faltstod.kartvy')) zoomaAllt(); });
   el.addEventListener('click', kartKlick);
   el.addEventListener('change', kartAndring);
@@ -80,10 +83,11 @@ async function laddaPaket(){
     if (p.rutor){ const RL=RutLager(); const rl=new RL({pid:p.id, minNativeZoom:p.minZ, maxNativeZoom:p.maxZ, maxZoom:21, bounds:L.latLngBounds(tillLL([p.box[0],p.box[1]]), tillLL([p.box[2],p.box[3]])), zIndex:1+i}); rl._raster=true; lager.push(rl); }
     (p.lager||[]).forEach(l=>{ if (l.iObjekt) return; // linjer som lagts in i objektet ritas och ändras där
       const g=L.featureGroup();
-      l.obj.forEach(o=>{ const ll=geomLL(o.g); const st={renderer:K.rend, color:l.farg, weight:l.roll==='avd'?2.5:2, fill:false, interactive:false, dashArray:l.roll==='avd'?'6 4':null};
+      const tema=l.roll==='tema';
+      l.obj.forEach(o=>{ const ll=geomLL(o.g); const st={renderer:K.rend, color:l.farg, weight:l.roll==='avd'||tema?2.5:2, fill:tema, fillColor:l.farg, fillOpacity:0.22, interactive:false, dashArray:l.roll==='avd'?'6 4':null};
         if (o.g.type.includes('Polygon')) L.polygon(ll, st).addTo(g); else if (o.g.type.includes('Line')) L.polyline(ll, st).addTo(g); else (o.g.type==='Point'?[ll]:ll).forEach(q=>L.circleMarker(q,{renderer:K.rend,radius:4,color:l.farg,interactive:false}).addTo(g)); });
       g._etikett = l.etikett ? l.obj.filter(o=>o.p && o.p[l.etikett]!=null && o.p[l.etikett]!=='').map(o=>({ll:tillLL(etikettPunkt(o.g)), t:String(o.p[l.etikett])})) : [];
-      lager.push(g); });
+      g._lager=l; lager.push(g); });
     K.lagerPaket[p.id]=lager;
   });
   visaLagerPaket(); ritaEtiketter(); ritaVerktyg();
@@ -95,7 +99,7 @@ function aktivBakgrund(){ const b=bakgrunder(); if(b.length<2) return null; retu
 function bakgrundNamn(p){ return p.namn + (p.rasterNamn && p.rasterNamn!==p.namn ? ' ('+p.rasterNamn+')' : ''); }
 function visaLagerPaket(){
   const akt=aktivBakgrund();
-  K.paket.forEach(p=>K.lagerPaket[p.id].forEach(l=>{ const syns = !p.dold && (!l._raster || !akt || akt.id===p.id);
+  K.paket.forEach(p=>K.lagerPaket[p.id].forEach(l=>{ const syns = !p.dold && !(l._lager && l._lager.dold) && (!l._raster || !akt || akt.id===p.id);
     if(!syns) K.karta.removeLayer(l); else if(!K.karta.hasLayer(l)) l.addTo(K.karta); }));
   const kn=K.el.querySelector('[data-k="bakgrund"]'); if(kn) kn.hidden=!akt;
 }
@@ -105,7 +109,8 @@ function bytBakgrund(){
   ktoast('Bakgrund: '+bakgrundNamn(ny)+' ('+(b.indexOf(ny)+1)+' av '+b.length+')');
 }
 function ritaEtiketter(){
-  if(!K) return; K.etiketter.clearLayers(); const z=K.karta.getZoom(), b=K.karta.getBounds(); let n=0;
+  if(!K) return; K.etiketter.clearLayers(); const z=K.karta.getZoom(), b=K.karta.getBounds().pad(0.5); let n=0;
+  K.etikettVy={c:K.karta.getCenter(), z};
   if (z>=10) for (const p of K.paket){ if(p.dold) continue; for (const l of K.lagerPaket[p.id]||[]) for (const e of l._etikett||[]){ if(n>300) break; if(b.contains(e.ll)){ n++; L.marker(e.ll,{interactive:false, icon:L.divIcon({className:'ketikett', html:'<span>'+esc(e.t)+'</span>', iconSize:[0,0]})}).addTo(K.etiketter); } } }
   if (z>=11) (K.ytor||[]).forEach(y=>{ if(y.avd || !b.intersects(L.latLngBounds(tillLL([y.b[0],y.b[1]]),tillLL([y.b[2],y.b[3]])))) return; L.marker(tillLL(inrePunkt(y.g)),{interactive:false, icon:L.divIcon({className:'kavdnr', html:'<span class="tomnr">?</span>', iconSize:[0,0]})}).addTo(K.etiketter); });
   S.avd.forEach(a=>{ if(!a.geom) return; L.marker(tillLL(a.idPos||etikettPunkt(a.geom)),{interactive:false, icon:L.divIcon({className:'kavdnr'+(K.valdAvd===a.id?' vald':''), html:'<span'+(a.nr?'':' class="tomnr"')+'>'+esc(a.nr||'?')+(a.hkl&&!AG_FARG.some(x=>x[0].includes(String(a.agoslag)))?'<small>'+esc(a.hkl)+'</small>':'')+'</span>', iconSize:[0,0]})}).addTo(K.etiketter); });
@@ -113,8 +118,9 @@ function ritaEtiketter(){
 
 // ---- Färg efter huggningsklass och ägoslag (som i pcSKOG) ----
 const HKL_FARG = [['K1','Kalmark K1','#e6a3a3'],['K2','Kalmark K2','#ff7e80'],['R1','Röjningsskog R1','#c4dcf7'],['R2','Röjningsskog R2','#99c5f2'],['G1','Gallringsskog G1','#8af389'],['G2','Gallringsskog G2','#52cf55'],['S1','Slutavverkning S1','#c9c9c9'],['S2','Slutavverkning S2','#a6a6a6'],['S3','Slutavverkning S3','#7c7c7c'],['E','Ej åtgärd (E1–E3)','#8fb08a']];
-const AG_FARG = [[['41','42'],'Åker, bete','#ffff82'],[['51','52','53','54','55'],'Tomt, exploatering, övrig mark','#f0a000'],[['6'],'Vatten','#2ec4f0'],[['2','3','8'],'Myr, berg, fjäll (impediment)','#a8a8a8']];
+const AG_FARG = [[['41','42'],'Inägomark (åker, bete)','#ffff82'],[['51','52','53','54','55'],'Tomt, exploatering, övrig mark','#f0a000'],[['6'],'Vatten','#2ec4f0'],[['2','3','8'],'Impediment (myr, berg, fjäll)','#a8a8a8']];
 const AVD_FARG_TOM = '#f26b1d';
+const TEMA_FARG = ['#e53935','#8e24aa','#1e88e5','#00a383','#ff7a00','#6d4c41','#e6c300','#3949ab','#d81b60','#43a047'];
 function avdFarg(a){
   const ag=String(a.agoslag||'1'), f=AG_FARG.find(x=>x[0].includes(ag)); if (f) return f[2];
   const h=String(a.hkl||''); if(!h) return AVD_FARG_TOM;
@@ -239,7 +245,7 @@ function ritaVerktyg(){
   const redLage = K.lage==='rita' || K.lage==='andra';
   kors.hidden = !(redLage || K.lage==='redigera' || (K.lage==='normal' && !K.gps));
   kors.classList.toggle('sok', redLage && (FAST_PX[K.fastLage]||0)>0); kors.style.setProperty('--r', (FAST_PX[K.fastLage]||0)+'px');
-  K.el.querySelector('[data-k="gps"]').classList.toggle('on', !!K.gpsWatch);
+  gpsKnapp();
   const fastText = K.siktFast ? `<span class="kfastok">● vidhäftar mot ${K.siktFast}</span>` : (K.fastLage==='av'?'<span class="mut">vidhäftning av</span>':'');
   if (K.lage==='rita'){
     const lg = linjeLangd(K.pts), sista = K.pts.length && K.sikt ? Math.hypot(K.sikt[0]-K.pts[K.pts.length-1][0], K.sikt[1]-K.pts[K.pts.length-1][1]) : null;
@@ -376,20 +382,60 @@ function nyAvdelning(nr){
 }
 
 // ---- GPS ----
+// Kontinuerlig GPS: markören flyttas (skapas inte om) vid varje position, kartan följer med i följ-läge,
+// kurspil när man rör sig, noggrannhet och avstånd till närmaste gräns i en liten ruta. Skärmen hålls vaken.
+// Knappen ◎: av → på och följ → (efter att man flyttat kartan) följ igen → av.
 function gpsStart(){
   if (!navigator.geolocation) return ktoast('Enheten saknar GPS i webbläsaren.');
-  if (K.gpsWatch!=null){ navigator.geolocation.clearWatch(K.gpsWatch); K.gpsWatch=null; K.gps=null; K.gpsGrupp.clearLayers(); ritaVerktyg(); return; }
-  K.folj=true;
-  K.gpsWatch = navigator.geolocation.watchPosition(p=>{
-    const [e,n]=SWEREF.fram(p.coords.latitude,p.coords.longitude); K.gps={e,n,acc:Math.round(p.coords.accuracy),t:Date.now()};
-    K.gpsGrupp.clearLayers(); const ll=tillLL([e,n]);
-    L.circle(ll,{radius:p.coords.accuracy,color:'#1a73e8',weight:1,fillOpacity:0.1,interactive:false}).addTo(K.gpsGrupp);
-    L.circleMarker(ll,{radius:7,color:'#fff',weight:2,fillColor:'#1a73e8',fillOpacity:1,interactive:false}).addTo(K.gpsGrupp);
-    if (K.folj && vy.sida==='karta'){ K.karta.setView(ll, Math.max(K.karta.getZoom(),13)); K.folj=false; }
-    ritaVerktyg();
-  }, err=>{ ktoast(err.code===1?'Appen får inte använda platsen. Tillåt plats i enhetens inställningar.':'Ingen GPS-position ännu.'); }, {enableHighAccuracy:true, maximumAge:3000, timeout:30000});
-  ritaVerktyg();
+  if (K.gpsWatch!=null && !K.folj){ K.folj=true; if(K.gps) K.karta.panTo(tillLL([K.gps.e,K.gps.n])); vakenUppd(); return gpsKnapp(); }
+  if (K.gpsWatch!=null) return gpsStopp();
+  K.folj=true; K.gpsSenast=null;
+  K.gpsWatch = navigator.geolocation.watchPosition(gpsFix, err=>{ if(err.code===1){ ktoast('Appen får inte använda platsen. Tillåt plats i enhetens inställningar.'); gpsStopp(); } else gpsChip(); }, {enableHighAccuracy:true, maximumAge:0, timeout:20000});
+  K.gpsPaus=false; vakenUppd(); gpsKnapp(); gpsChip(); ritaVerktyg();
 }
+function gpsStopp(){ if(K.gpsWatch!=null) navigator.geolocation.clearWatch(K.gpsWatch); K.gpsWatch=null; K.gps=null; K.folj=false; K.gpsPaus=false; clearTimeout(K.gpsTimer);
+  K.gpsGrupp.clearLayers(); K.gpsLager=null; vakenAv(); gpsKnapp(); gpsChip(); ritaVerktyg(); }
+function gpsFix(p){
+  const forst=!K.gps, [e,n]=SWEREF.fram(p.coords.latitude,p.coords.longitude), acc=Math.round(p.coords.accuracy);
+  // Kurs: från enheten om den rör sig, annars från förflyttningen sedan förra kursen
+  let kurs=K.gps&&K.gps.kurs; const sp=p.coords.speed, hd=p.coords.heading;
+  if (hd!=null && !isNaN(hd) && sp!=null && sp>0.4) kurs=hd;
+  else if (K.gpsSenast){ const dx=e-K.gpsSenast[0], dy=n-K.gpsSenast[1], d=Math.hypot(dx,dy); if (d>Math.max(3, acc/2)){ kurs=(Math.atan2(dx,dy)*180/Math.PI+360)%360; K.gpsSenast=[e,n]; } }
+  else K.gpsSenast=[e,n];
+  K.gps={e,n,acc,t:Date.now(),kurs};
+  const ll=tillLL([e,n]);
+  if (!K.gpsLager){ K.gpsLager={
+      cirkel:L.circle(ll,{radius:acc,color:'#1a73e8',weight:1,fillOpacity:0.1,interactive:false}).addTo(K.gpsGrupp),
+      punkt:L.marker(ll,{interactive:false, keyboard:false, zIndexOffset:1000, icon:L.divIcon({className:'kgps', html:'<svg class="pil" viewBox="-20 -20 40 40" width="40" height="40"><path d="M0,-21 L6,-9 L-6,-9Z" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/></svg><b></b>', iconSize:[22,22]})}).addTo(K.gpsGrupp) }; }
+  else { K.gpsLager.cirkel.setLatLng(ll).setRadius(acc); K.gpsLager.punkt.setLatLng(ll); }
+  const el=K.gpsLager.punkt.getElement(); if (el){ const pil=el.querySelector('.pil'); pil.style.display=kurs==null?'none':''; if(kurs!=null) pil.style.transform='rotate('+kurs+'deg)'; el.classList.remove('gammal'); }
+  if (K.folj && vy.sida==='karta'){ const z=K.karta.getZoom(); if (forst && z<13) K.karta.setView(ll, 13); else { const pt=K.karta.latLngToContainerPoint(ll), c=K.karta.getSize().divideBy(2); if (pt.distanceTo(c)>4) K.karta.panTo(ll, {animate:true, duration:0.25}); } }
+  gpsChip(); if (forst) ritaVerktyg();
+  // Ingen timer som tickar hela tiden: bara en kontroll 11 s efter senaste position (blek punkt om inget nytt kommit).
+  clearTimeout(K.gpsTimer); K.gpsTimer=setTimeout(gpsChip, 11000);
+  if (vy.sida!=='karta') gpsPausa(); // GPS:en behövs inte när kartan inte visas
+}
+// Spara batteri: GPS:en pausas när appen göms eller kartfliken lämnas, och startar igen när kartan visas.
+function gpsPausa(){ if (K.gpsWatch==null) return; navigator.geolocation.clearWatch(K.gpsWatch); K.gpsWatch=null; K.gpsPaus=true; clearTimeout(K.gpsTimer); vakenAv(); }
+function gpsAterupta(){ if (!K || !K.gpsPaus || document.visibilityState!=='visible' || vy.sida!=='karta') return; K.gpsPaus=false;
+  K.gpsWatch = navigator.geolocation.watchPosition(gpsFix, err=>{ if(err.code!==1) gpsChip(); }, {enableHighAccuracy:true, maximumAge:0, timeout:20000}); vakenUppd(); gpsKnapp(); gpsChip(); }
+function gpsKnapp(){ const b=K.el.querySelector('[data-k="gps"]'); if(!b) return; b.classList.toggle('on', K.gpsWatch!=null); b.classList.toggle('folj', K.gpsWatch!=null && K.folj);
+  b.title = K.gpsWatch==null ? 'Starta GPS' : K.folj ? 'GPS följer dig (tryck för att stänga av)' : 'Följ min position igen'; }
+// Liten ruta under knapparna: noggrannhet och närmaste gräns
+function gpsChip(){
+  let c=K.el.querySelector('.kgpsinfo'); if (K.gpsWatch==null && !K.gpsPaus){ if(c) c.remove(); return; }
+  if (!c){ c=document.createElement('div'); c.className='kgpsinfo'; K.el.appendChild(c); }
+  const g=K.gps, alder=g?(Date.now()-g.t)/1000:null;
+  if (K.gpsLager){ const el=K.gpsLager.punkt.getElement(); if(el) el.classList.toggle('gammal', alder>10); }
+  if (!g){ c.innerHTML='<b>GPS</b> söker…'; c.className='kgpsinfo'; return; }
+  c.className='kgpsinfo '+(alder>10?'gammal':g.acc<=5?'bra':g.acc<=15?'ok':'dalig');
+  c.innerHTML=`<b>±${g.acc} m</b>${alder>10?` · ${Math.round(alder)} s sedan`:''}`;
+}
+// Håll skärmen vaken medan GPS:en är på (stöds i nyare Safari/Chrome)
+async function vakenPa(){ try { if ('wakeLock' in navigator && !K.vaken && document.visibilityState==='visible') { K.vaken=await navigator.wakeLock.request('screen'); K.vaken.addEventListener('release', ()=>{ K.vaken=null; }); } } catch(e){} }
+function vakenUppd(){ if (K.gpsWatch!=null && K.folj) vakenPa(); else vakenAv(); }
+function vakenAv(){ try { if (K.vaken) K.vaken.release(); } catch(e){} K.vaken=null; }
+document.addEventListener('visibilitychange', ()=>{ if (!K) return; if (document.visibilityState==='hidden') gpsPausa(); else gpsAterupta(); });
 function gpsPunkt(){ // färsk position eller null
   if (K && K.gps && Date.now()-K.gps.t<15000) return K.gps; return null; }
 function enGpsPosition(){ return new Promise((ok,nej)=>{ if(!navigator.geolocation) return nej(new Error('Ingen GPS')); const g=gpsPunkt(); if(g) return ok(g);
@@ -409,6 +455,7 @@ function kartKlick(e){
     case 'avmarkera': K.valdAvd=null; K.valdYta=null; K.valdLinje=null; ritaAvdLager(); return ritaVerktyg();
     case 'avdTabell': vy={sida:'start',avd:null,yta:0,bekr:null}; return rita();
     case 'bakgrund': return bytBakgrund();
+    case 'kartPdf': return kartPdf();
     case 'valjBakgrund': K.bakgrund=b.dataset.id; localStorage.setItem('faltstodkarta.bakgrund', K.bakgrund); visaLagerPaket(); return visaPanel();
     case 'fyllning': K.fyll = K.fyll===0?0.2 : K.fyll<0.3?0.4 : K.fyll<0.5?0.65 : 0; localStorage.setItem('faltstodkarta.fyll2', K.fyll); ritaAvdLager(); return ritaVerktyg();
     // Ny linje
@@ -484,6 +531,9 @@ function kartKlick(e){
 }
 function kartAndring(e){
   const t=e.target;
+  if (t.dataset.kf==='lagerVisa' || t.dataset.kf==='lagerFarg'){ const p=K.paket.find(x=>x.id===t.dataset.id), l=p&&p.lager[+t.dataset.i]; if(!l) return;
+    if (t.dataset.kf==='lagerVisa'){ l.dold=!t.checked; kdb('paket','readwrite',st=>st.put(p)); visaLagerPaket(); ritaEtiketter(); return; }
+    l.farg=t.value; kdb('paket','readwrite',st=>st.put(p)); (K.lagerPaket[p.id]||[]).forEach(x=>K.karta.removeLayer(x)); delete K.lagerPaket[p.id]; return laddaPaket(); }
   if (t.dataset.kf==='filer' && t.files.length){ const f=[...t.files]; t.value=''; return lasInFiler(f); }
   if (t.dataset.kf==='filerTill' && t.files.length){ const f=[...t.files]; t.value=''; return lasInFiler(f, true); }
   if (t.dataset.kf==='visa'){ const p=K.paket.find(x=>x.id===t.dataset.id); if(p){ p.dold=!t.checked; kdb('paket','readwrite',st=>st.put(p)); laddaPaket(); } }
@@ -537,6 +587,7 @@ async function visaPanel(){
    ${K.paket.length? K.paket.map(x=>{ const nAvd=(x.lager||[]).filter(l=>l.roll==='avd').reduce((s,l)=>s+l.obj.length,0), nLin=(x.lager||[]).filter(l=>!l.iObjekt && ((l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv))).reduce((s,l)=>s+l.obj.length,0);
      return `<div class="kpaket"><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="visa" data-id="${esc(x.id)}" ${x.dold?'':'checked'} style="width:22px;min-height:22px"> <b>${esc(x.namn)}</b>${akt&&x.rutor?(akt.id===x.id?' <span class="mut">(visas som bakgrund)</span>':` <button class="lank" data-k="valjBakgrund" data-id="${esc(x.id)}">Visa som bakgrund</button>`):''}</label>
      <div class="mut">${x.rasterNamn?esc(x.rasterNamn)+': ':''}${x.rutor?x.rutor+' kartbilder, '+fmt(KART.RES0/Math.pow(2,x.maxZ),2)+' m/pixel':'Inget ortofoto'}${(x.lager||[]).map(l=>', '+esc(l.namn)+' ('+l.obj.length+')').join('')} · ${mb(x.storlek||0)}</div>
+     ${(x.lager||[]).filter(l=>!l.iObjekt).length>1||(x.lager||[]).some(l=>l.roll==='tema')?`<div class="klager">${(x.lager||[]).map((l,li)=>l.iObjekt?'':`<label class="row"><input type="checkbox" data-kf="lagerVisa" data-id="${esc(x.id)}" data-i="${li}" ${l.dold?'':'checked'}><input type="color" data-kf="lagerFarg" data-id="${esc(x.id)}" data-i="${li}" value="${esc(l.farg||'#ffffff')}" aria-label="Färg"> ${esc(l.namn.replace(/^.*\(KML\) – /,''))} <span class="mut">(${l.obj.length})</span></label>`).join('')}</div>`:''}
      <div class="row" style="margin-top:6px"><button data-k="visaPaket" data-id="${esc(x.id)}">Visa</button>${nLin?`<button data-k="linjerFranPaket" data-id="${esc(x.id)}">Lägg in ${nLin} linjer i objektet</button>`:''}${nAvd?`<button data-k="avdFranPaket" data-id="${esc(x.id)}">Lägg in ${nAvd} avdelningsgränser</button>`:''}${K.bekr==='paket:'+x.id?`<button class="confirm" data-k="taBortPaket" data-id="${esc(x.id)}">Bekräfta: ta bort paketet</button>`:`<button class="danger" data-k="bekrPaket" data-id="${esc(x.id)}">Ta bort</button>`}</div></div>`; }).join('') : '<p class="mut">Inga kartpaket ännu.</p>'}
    ${K.paket.length?`<h3>Skicka till iPad/iPhone</h3><p class="mut" style="margin-top:0">Alla ikryssade kartpaket (${K.paket.filter(x=>!x.dold).length} st, t.ex. ortofoto och gränser) kommer med i samma fil.</p>
    <div class="row"><button class="pri" data-k="sparaPaket" data-obj="1">Skicka objekt + karta</button><button data-k="sparaPaket">Bara kartan</button></div>`:''}
@@ -545,6 +596,7 @@ async function visaPanel(){
    <label class="kfilknapp"><span>Välj filer…</span><input type="file" multiple data-kf="filer" hidden accept=".zip,.xml,.kml,.kmz,.tif,.tiff,.tfw,.jpg,.jpeg,.jgw,.png,.pgw,.wld,.shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json"></label>
    <h3>Ritverktyg</h3><div class="grid"><div><label for="k-fast">Vidhäftning (sökavstånd)</label><select id="k-fast" data-kf="fast">${[['av','Av'],['liten','Nära (6 px)'],['normal','Normalt (12 px)'],['stor','Långt (24 px)']].map(([v,t])=>`<option value="${v}" ${K.fastLage===v?'selected':''}>${t}</option>`).join('')}</select></div></div>
    <label class="row" style="margin:8px 0 0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="tryck" ${K.tryck?'checked':''} style="width:22px;min-height:22px"> Sätt punkter även genom att trycka direkt i kartan (bra med mus, mindre noggrant med finger)</label>
+   ${utskriftPanel()}
    <h3>Färger på avdelningarna</h3><p class="mut" style="margin-top:0">Som i pcSKOG: efter huggningsklass för skogsmark och efter ägoslag för övrig mark. Knappen <b>Färg</b> i verktygsraden ändrar hur starka färgerna är.</p>${farglista()}
    <h3>Exportera</h3><p class="mut" style="margin-top:0">All export (pcSKOG-plan, shapefil, KML och BM-filer) finns under <button class="lank" data-go="res">Resultat</button>.</p>
    <p class="mut">${est}</p>`;
@@ -592,7 +644,9 @@ async function analysera(alla){
         if (lin.length && typer.length>1 && typer.length<=15 && typer.every(t=>t && t.length<40)){
           typer.forEach(t=>vektor.push(vektorLager(bas+' – '+t, lin.filter(o=>o.p.description===t), W, r.falt, true)));
           const pk=ovr.filter(o=>o.g.type.includes('Polygon')); if (pk.length) vektor.push(vektorLager(bas+' – ytor', pk, W, r.falt, true)); }
-        else vektor.push(vektorLager(bas, r.obj, W, r.falt, true)); }
+        else { const mappar=[...new Set(r.obj.map(o=>o.mapp||''))];
+          if (mappar.length>1 && mappar.length<=30) mappar.forEach(m=>vektor.push(vektorLager(bas+' – '+(m||'övrigt'), r.obj.filter(o=>(o.mapp||'')===m), W, r.falt, true)));
+          else vektor.push(vektorLager(bas, r.obj, W, r.falt, true)); } }
       else if (g.geojson || g.json){ const j=JSON.parse(await text(g.geojson||g.json)); const fs=(j.features||[]).filter(f=>f.geometry);
         const crs=JSON.stringify(j.crs||''); const ep = /3006/.test(crs)?3006: /3021/.test(crs)?3021 : null;
         vektor.push(vektorLager(namn, fs.map(f=>({g:f.geometry,p:f.properties||{}})), ep?{epsg:ep,namn:'EPSG:'+ep}:{epsg:null,namn:''}, Object.keys((fs[0]||{}).properties||{}))); }
@@ -615,9 +669,10 @@ function vektorLager(namn, obj, prj, falt, kml){
   const koder = typ==='linje' && kodF ? [...new Set(o2.map(o=>String(o.p[kodF]??'').trim()))] : [];
   const kod = koder.length===1 && /^\d{1,3}$/.test(koder[0]) ? +koder[0] : null;
   const ltyp = kod!=null ? (PCS_KOD[kod] || String((o2[0].p||{}).description||'')) : '';
-  if (typ==='linje') return {namn, typ, sys, obj:o2, falt, med:true, roll:'grans', avdFalt:'', etikett:'', kod, ltyp, ytorAv: kod!=null || /avdelning|ägoslag/i.test(namn)};
+  if (typ==='linje') return {namn, typ, sys, obj:o2, falt, med:true, farg:(obj.find(o=>o.farg)||{}).farg||null, roll: kml && kod==null && !/avdelning|ägoslag/i.test(namn) ? 'tema' : 'grans', avdFalt:'', etikett:'', kod, ltyp, ytorAv: kod!=null || /avdelning|ägoslag/i.test(namn)};
   const etikett = falt.find(f=>/beteckn|fastighet|fastbet|^fbet|^namn$|^name$/i.test(f)) || (typ==='yta'?avdFalt:'') || '';
-  return {namn, typ, sys, obj:o2, falt, med:true, roll: typ==='yta' && (kml || (/avd|best/i.test(namn)&&avdFalt)) ? 'avd':'grans', avdFalt, etikett};
+  const farg=(obj.find(o=>o.farg)||{}).farg||null;
+  return {namn, typ, sys, obj:o2, falt, med:true, roll: typ==='yta' && avdFalt && (kml || /avd|best/i.test(namn)) ? 'avd' : kml ? 'tema' : 'grans', avdFalt, etikett, farg};
 }
 async function lasGpkg(fil){
   if (!window.initSqlJs) await laddaSkript('sql-wasm.js');
@@ -669,7 +724,7 @@ function visaForbered(){
   const lagerRad=(v,i)=> v.fel ? `<div class="kpaket"><b>${esc(v.namn)}</b><div class="mut">${esc(v.fel)}</div></div>` : `<div class="kpaket"><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kv="med" data-i="${i}" ${v.med?'checked':''} style="width:22px;min-height:22px"> <b>${esc(v.namn)}</b></label>
      <div class="mut">${v.obj.length} ${v.typ==='yta'?'ytor':v.typ==='linje'?'linjer':'punkter'} · EPSG:${v.sys}${v.sys!==3006?' (räknas om till SWEREF 99 TM)':''}</div>
      ${v.typ!=='punkt'?`<label class="row" style="margin:6px 0 0;color:var(--ink);font-size:15px"><input type="checkbox" data-kv="ytorAv" data-i="${i}" ${v.ytorAv?'checked':''} style="width:22px;min-height:22px"> ${v.typ==='yta'?'Lägg in ytornas gränser som linjer i objektet':'Lägg in som linjer i objektet'}${v.kod!=null?` <span class="mut">(pcSKOG linjekod ${v.kod}, ${esc(ltyp(v.kod)[1])})</span>`:''}</label>`:''}
-     <div class="grid" style="margin-top:6px"><div><label>Används som</label><select data-kv="roll" data-i="${i}"><option value="grans" ${v.roll==='grans'?'selected':''}>Gränser (bakgrund)</option>${v.typ==='yta'?`<option value="avd" ${v.roll==='avd'?'selected':''}>Avdelningar</option>`:''}</select></div>
+     <div class="grid" style="margin-top:6px"><div><label>Används som</label><select data-kv="roll" data-i="${i}"><option value="grans" ${v.roll==='grans'?'selected':''}>Gränser (bakgrund)</option><option value="tema" ${v.roll==='tema'?'selected':''}>Tema (t.ex. intrång, eget lager)</option>${v.typ==='yta'?`<option value="avd" ${v.roll==='avd'?'selected':''}>Avdelningar</option>`:''}</select></div>
      <div><label>Avdelningsnummer i fält</label><select data-kv="avdFalt" data-i="${i}"><option value="">–</option>${v.falt.map(f=>`<option ${f===v.avdFalt?'selected':''}>${esc(f)}</option>`).join('')}</select></div>
      <div><label>Etikett</label><select data-kv="etikett" data-i="${i}"><option value="">Ingen</option>${v.falt.map(f=>`<option ${f===v.etikett?'selected':''}>${esc(f)}</option>`).join('')}</select></div></div></div>`;
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Förbered kartpaket</h2><button data-k="lager">Avbryt</button></div>
@@ -745,7 +800,7 @@ async function skapaPaket(){
     const maxZ=+(p.querySelector('[data-kv="upplosning"]')||{}).value||13, beskar=(p.querySelector('[data-kv="beskar"]')||{}).checked;
     let box=null; F.raster.forEach(r=>{ box = box ? [Math.min(box[0],r.box[0]),Math.min(box[1],r.box[1]),Math.max(box[2],r.box[2]),Math.max(box[3],r.box[3])] : r.box.slice(); });
     const lager = F.vektor.filter(v=>v.med && !v.fel).map((v,i)=>{ let obj=v.obj; if (box && beskar) obj=obj.filter(o=>boxSkar(o.b,box));
-      return {namn:v.namn, roll:v.roll, typ:v.typ, avdFalt:v.avdFalt, etikett:v.etikett, farg: v.roll==='avd'?'#00e5ff':['#ffd400','#ff4fd8','#ffffff','#7CFC00'][i%4],
+      return {namn:v.namn, roll:v.roll, typ:v.typ, avdFalt:v.avdFalt, etikett:v.etikett, farg: v.farg || (v.roll==='avd'?'#00e5ff': v.roll==='tema'? TEMA_FARG[i%TEMA_FARG.length] : ['#ffd400','#ff4fd8','#ffffff','#7CFC00'][i%4]),
         obj: obj.map(o=>({g:o.g, p:Object.fromEntries(Object.entries(o.p||{}).filter(([,x])=>x!=null && typeof x!=='object').slice(0,25))}))}; });
     lager.forEach((l,i)=>{ const v=F.vektor.filter(v=>v.med && !v.fel)[i]; if (v.typ!=='punkt'){ l.kod=v.kod; l.ltyp=v.ltyp; l.ytorAv=!!v.ytorAv; if(v.typ==='linje' && (v.kod!=null||v.ytorAv)) l.farg=ltyp(v.kod!=null?v.kod:53)[2]; } });
     let vbox=null; lager.forEach(l=>l.obj.forEach(o=>{ const b=geomBox(o.g); vbox = vbox ? [Math.min(vbox[0],b[0]),Math.min(vbox[1],b[1]),Math.max(vbox[2],b[2]),Math.max(vbox[3],b[3])] : b; }));
@@ -1027,6 +1082,130 @@ function kartaAvdRad(a){
 function kartaYtaRad(a, y){
   return `<div class="wide kartrad">${y.pos?`Position sparad${y.pos.acc!=null?' (±'+y.pos.acc+' m)':''}. <button class="lank" data-kk="visaYta">Visa på kartan</button> · <button class="lank" data-kk="ytaGps">Uppdatera med GPS</button>`:`<button data-kk="ytaGps">Spara ytans GPS-position</button>`}</div>`;
 }
+// ---- Kartutskrift (PDF) ----
+// Körs bara när man trycker Skapa PDF. Kartan ritas på en canvas i 200 dpi och läggs som en JPEG-bild i en PDF-sida.
+const UTSKR_SKALOR=[1000,2000,2500,4000,5000,7500,10000,15000,20000,25000,50000];
+const PAPPER={a4l:[297,210,'A4 liggande'], a4s:[210,297,'A4 stående'], a3l:[420,297,'A3 liggande']};
+function utskriftPanel(){
+  const bg=bakgrunder(), akt=aktivBakgrund()||bg[0], v=K.utskr||{};
+  return `<h3>Skriv ut karta (PDF)</h3><div class="grid">
+   <div><label for="ku-uts">Utsnitt</label><select id="ku-uts" data-ku="uts"><option value="alla">Hela objektet</option><option value="vy" ${v.uts==='vy'?'selected':''}>Det som syns på skärmen</option></select></div>
+   <div><label for="ku-skala">Skala</label><select id="ku-skala" data-ku="skala"><option value="">Anpassa</option>${UTSKR_SKALOR.map(s=>`<option value="${s}" ${+v.skala===s?'selected':''}>1:${fmt(s,0)}</option>`).join('')}</select></div>
+   <div><label for="ku-papper">Papper</label><select id="ku-papper" data-ku="papper">${Object.entries(PAPPER).map(([k,x])=>`<option value="${k}" ${v.papper===k?'selected':''}>${x[2]}</option>`).join('')}</select></div>
+   <div><label for="ku-bg">Bakgrund</label><select id="ku-bg" data-ku="bg">${K.paket.filter(p=>p.rutor).map(p=>`<option value="${esc(p.id)}" ${(v.bg?v.bg===p.id:akt&&akt.id===p.id)?'selected':''}>${esc(p.namn)}</option>`).join('')}<option value="" ${v.bg===''?'selected':''}>Ingen</option></select></div></div>
+   <div class="row"><button class="pri" data-k="kartPdf">Skapa PDF</button></div>`;
+}
+function niceSkala(s){ return UTSKR_SKALOR.find(x=>x>=s) || Math.ceil(s/10000)*10000; }
+async function kartPdf(){
+  const P=K.el.querySelector('.kpanel'), val=k=>(P.querySelector(`[data-ku="${k}"]`)||{}).value;
+  K.utskr={uts:val('uts'), skala:val('skala'), papper:val('papper')||'a4l', bg:val('bg')};
+  ktoast('Skapar PDF…'); await new Promise(r=>setTimeout(r,30));
+  try { if(!K.ytor) aterskapaYtor(); const bytes=await ritaUtskrift(K.utskr); await sparaFil(filnamn('karta','pdf'), [bytes], 'application/pdf'); }
+  catch(e){ ktoast('PDF:en kunde inte skapas: '+(e.message||e)); }
+}
+async function ritaUtskrift(o){
+  const [PW,PH]=PAPPER[o.papper]||PAPPER.a4l, DPI=200, mm=DPI/25.4, W=Math.round(PW*mm), H=Math.round(PH*mm);
+  const c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d');
+  g.fillStyle='#fff'; g.fillRect(0,0,W,H);
+  // Layout: sidhuvud, karta till vänster, teckenförklaring till höger
+  const M=10*mm, HUV=14*mm, SID=58*mm, mx=M, my=M+HUV, mw=W-2*M-SID-4*mm, mh=H-2*M-HUV;
+  // Utsnitt i SWEREF 99 TM
+  let box;
+  if (o.uts==='vy'){ const b=K.karta.getBounds(), a=franLL(b.getSouthWest()), z=franLL(b.getNorthEast()); box=[a[0],a[1],z[0],z[1]]; }
+  else { S.avd.forEach(a=>{ if(!a.geom) return; const x=geomBox(a.geom); box=box?[Math.min(box[0],x[0]),Math.min(box[1],x[1]),Math.max(box[2],x[2]),Math.max(box[3],x[3])]:x; });
+    if(!box) S.linjer.forEach(l=>l.c.forEach(p=>{ box=box?[Math.min(box[0],p[0]),Math.min(box[1],p[1]),Math.max(box[2],p[0]),Math.max(box[3],p[1])]:[p[0],p[1],p[0],p[1]]; }));
+    if(!box){ const b=K.karta.getBounds(), a=franLL(b.getSouthWest()), z=franLL(b.getNorthEast()); box=[a[0],a[1],z[0],z[1]]; } }
+  const cx=(box[0]+box[2])/2, cy=(box[1]+box[3])/2;
+  const behov=Math.max((box[2]-box[0])*1.08/(mw/mm), (box[3]-box[1])*1.08/(mh/mm))*1000; // skaltal som får plats
+  const skala=+o.skala || niceSkala(Math.max(behov, 500));
+  const mpp=skala/1000/mm; // meter per pixel
+  const E0=cx-mw/2*mpp, N1=cy+mh/2*mpp, X=e=>mx+(e-E0)/mpp, Y=n=>my+(N1-n)/mpp;
+  g.save(); g.beginPath(); g.rect(mx,my,mw,mh); g.clip();
+  g.fillStyle='#eef0ea'; g.fillRect(mx,my,mw,mh);
+  // Bakgrund
+  const p=K.paket.find(x=>x.id===o.bg && x.rutor);
+  if (p){ let z=Math.ceil(Math.log2(KART.RES0/mpp)); z=Math.max(p.minZ, Math.min(p.maxZ, z)); const span=rutStorlek(z);
+    const x0=Math.floor((E0-KART.OX)/span), x1=Math.floor((E0+mw*mpp-KART.OX)/span), y0=Math.floor((KART.OY-N1)/span), y1=Math.floor((KART.OY-(N1-mh*mpp))/span);
+    for (let ty=y0; ty<=y1; ty++) for (let tx=x0; tx<=x1; tx++){ const b=await rutaHamta(p.id+'/'+z+'/'+tx+'/'+ty); if(!b) continue;
+      const bm=await createImageBitmap(b), e=KART.OX+tx*span, n=KART.OY-ty*span; g.drawImage(bm, X(e), Y(n), span/mpp+0.6, span/mpp+0.6); bm.close&&bm.close(); } }
+  const lw=mm*0.25; // 0,25 mm per skärmpixel ungefär
+  const vag=(c)=>{ g.beginPath(); c.forEach((q,i)=>i?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1]))); };
+  // Ytor
+  const alfa=p?0.45:0.85;
+  (K.ytor||[]).forEach(y=>{ if(!y.avd) return; g.beginPath(); const ringar=y.g.type==='Polygon'?y.g.coordinates:y.g.coordinates.flat();
+    ringar.forEach(r=>{ r.forEach((q,i)=>i?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1]))); g.closePath(); });
+    g.globalAlpha=alfa; g.fillStyle=avdFarg(y.avd); g.fill('evenodd'); g.globalAlpha=1; });
+  // Kartpaketens gränser som inte lagts in i objektet
+  K.paket.forEach(pk=>{ if(pk.dold) return; (pk.lager||[]).forEach(l=>{ if(l.iObjekt||l.dold) return; if(l.roll==='tema'){ g.globalAlpha=0.3; g.fillStyle=l.farg; l.obj.forEach(ob=>{ if(!ob.g.type.includes('Polygon')) return; const ps=ob.g.type==='Polygon'?[ob.g.coordinates]:ob.g.coordinates; g.beginPath(); ps.forEach(pp=>pp.forEach(r=>{ r.forEach((q,i)=>i?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1]))); g.closePath(); })); g.fill('evenodd'); }); g.globalAlpha=1; } g.strokeStyle=l.farg; g.lineWidth=2*lw; g.setLineDash(l.roll==='avd'?[6*lw,4*lw]:[]);
+    l.obj.forEach(ob=>{ const gg=ob.g, ls=gg.type==='Polygon'?gg.coordinates:gg.type==='MultiPolygon'?gg.coordinates.flat():gg.type==='LineString'?[gg.coordinates]:gg.type==='MultiLineString'?gg.coordinates:[]; ls.forEach(c=>{ vag(c); g.stroke(); }); }); }); });
+  // Linjer med pcSKOG-stil
+  S.linjer.forEach(l=>{ const [,,farg,w,streck,kant]=ltyp(l.kod), d=streck?streck.split(' ').map(x=>x*lw*1.3):[];
+    if (kant){ g.setLineDash([]); g.strokeStyle=kant; g.lineWidth=(w+3)*lw; vag(l.c); g.stroke(); }
+    g.setLineDash(d); g.lineCap=streck==='2 5'?'round':'butt'; g.strokeStyle=farg; g.lineWidth=w*lw; vag(l.c); g.stroke(); });
+  g.setLineDash([]); g.lineCap='butt';
+  // Provytor
+  S.avd.forEach(a=>(a.ytor||[]).forEach((y,i)=>{ if(!y.pos) return; const x=X(y.pos.e), yy=Y(y.pos.n), r=2.2*mm;
+    g.beginPath(); g.arc(x,yy,r,0,7); g.fillStyle='#fff'; g.fill(); g.lineWidth=0.4*mm; g.strokeStyle='#1f4d2b'; g.stroke();
+    g.fillStyle='#1f4d2b'; g.font=`bold ${2.6*mm}px system-ui,sans-serif`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(String(i+1), x, yy+0.1*mm); }));
+  // Etiketter: avd-ID och huggningsklass
+  const text=(t,x,y,sz)=>{ g.font=`800 ${sz}px system-ui,sans-serif`; g.textAlign='center'; g.textBaseline='middle'; g.lineJoin='round'; g.lineWidth=sz*0.22; g.strokeStyle='#000'; g.strokeText(t,x,y); g.fillStyle='#ffe600'; g.fillText(t,x,y); };
+  S.avd.forEach(a=>{ if(!a.geom) return; const q=a.idPos||etikettPunkt(a.geom), x=X(q[0]), y=Y(q[1]); const sz=3.6*mm;
+    const hk=a.hkl&&!AG_FARG.some(f=>f[0].includes(String(a.agoslag)))?a.hkl:''; text(String(a.nr||'?'), x, hk?y-sz*0.5:y, sz); if(hk) text(hk, x, y+sz*0.6, sz*0.8); });
+  g.restore();
+  g.strokeStyle='#222'; g.lineWidth=0.3*mm; g.strokeRect(mx,my,mw,mh);
+  // Sidhuvud
+  const o2=S.objekt||{};
+  g.fillStyle='#002D70'; g.fillRect(M, M, W-2*M, HUV-3*mm);
+  const logo=document.querySelector('header img.logga'); let lx=M+3*mm;
+  if (logo && logo.complete && logo.naturalWidth){ const lh=HUV-6*mm, lwid=lh*logo.naturalWidth/logo.naturalHeight; g.drawImage(logo, lx, M+1.5*mm, lwid, lh); lx+=lwid+4*mm; }
+  g.fillStyle='#fff'; g.textAlign='left'; g.textBaseline='middle'; g.font=`700 ${5*mm}px system-ui,sans-serif`;
+  g.fillText('Skogskarta – '+(o2.fastighet||'Objekt'), lx, M+(HUV-3*mm)/2);
+  g.textAlign='right'; g.font=`${3*mm}px system-ui,sans-serif`; g.fillText([o2.kommun,o2.lan].filter(Boolean).join(', '), W-M-3*mm, M+(HUV-3*mm)/2);
+  // Teckenförklaring
+  let sx=W-M-SID, sy=my; g.textAlign='left'; g.textBaseline='middle'; g.fillStyle='#111';
+  const rub=t=>{ g.font=`700 ${3.4*mm}px system-ui,sans-serif`; g.fillStyle='#111'; g.fillText(t, sx, sy+2*mm); sy+=6*mm; };
+  const rad=(fn,t)=>{ fn(sx, sy); g.font=`${2.9*mm}px system-ui,sans-serif`; g.fillStyle='#111'; g.fillText(t, sx+10*mm, sy+2*mm); sy+=5*mm; };
+  const ruta=f=>(x,y)=>{ g.globalAlpha=Math.max(alfa,0.7); g.fillStyle=f; g.fillRect(x,y,8*mm,4*mm); g.globalAlpha=1; g.strokeStyle='#555'; g.lineWidth=0.15*mm; g.strokeRect(x,y,8*mm,4*mm); };
+  const hk=new Set(), ag=new Set(); let utan=false;
+  S.avd.forEach(a=>{ if(!a.geom) return; const f=AG_FARG.find(x=>x[0].includes(String(a.agoslag||'1'))); if(f) ag.add(f); else if(a.hkl){ const m=HKL_FARG.find(x=>x[0]===String(a.hkl).slice(0,2))||HKL_FARG.find(x=>x[0]===String(a.hkl)[0]); if(m) hk.add(m); else utan=true; } else utan=true; });
+  if (hk.size||ag.size||utan){ rub('Avdelningar');
+    HKL_FARG.filter(x=>hk.has(x)).forEach(x=>rad(ruta(x[2]),x[1])); AG_FARG.filter(x=>ag.has(x)).forEach(x=>rad(ruta(x[2]),x[1])); if(utan) rad(ruta(AVD_FARG_TOM),'Skog utan huggningsklass'); sy+=2*mm; }
+  const koder=[...new Set(S.linjer.map(l=>+l.kod))];
+  if (koder.length){ rub('Linjer');
+    LTYP.filter(x=>koder.includes(x[0])).forEach(([,namn,farg,w,streck,kant])=>rad((x,y)=>{ const yy=y+2*mm; if(kant){ g.setLineDash([]); g.strokeStyle=kant; g.lineWidth=(w+3)*lw; g.beginPath(); g.moveTo(x,yy); g.lineTo(x+8*mm,yy); g.stroke(); }
+      g.setLineDash(streck?streck.split(' ').map(v=>v*lw*1.3):[]); g.lineCap=streck==='2 5'?'round':'butt'; g.strokeStyle=farg; g.lineWidth=w*lw; g.beginPath(); g.moveTo(x,yy); g.lineTo(x+8*mm,yy); g.stroke(); g.setLineDash([]); g.lineCap='butt'; }, namn)); sy+=2*mm; }
+  const teman=[]; K.paket.forEach(pk=>{ if(!pk.dold) (pk.lager||[]).forEach(l=>{ if(!l.iObjekt && !l.dold && l.roll==='tema') teman.push(l); }); });
+  if (teman.length){ rub('Teman'); teman.forEach(l=>rad((x,y)=>{ if(l.typ==='linje'){ g.strokeStyle=l.farg; g.lineWidth=2.5*lw; g.beginPath(); g.moveTo(x,y+2*mm); g.lineTo(x+8*mm,y+2*mm); g.stroke(); return; } g.globalAlpha=0.35; g.fillStyle=l.farg; g.fillRect(x,y,8*mm,4*mm); g.globalAlpha=1; g.strokeStyle=l.farg; g.lineWidth=2*lw; g.strokeRect(x,y,8*mm,4*mm); }, l.namn.replace(/^.*\(KML\) – /,''))); sy+=2*mm; }
+  if (S.avd.some(a=>(a.ytor||[]).some(y=>y.pos))){ rad((x,y)=>{ g.beginPath(); g.arc(x+4*mm,y+2*mm,1.8*mm,0,7); g.fillStyle='#fff'; g.fill(); g.strokeStyle='#1f4d2b'; g.lineWidth=0.4*mm; g.stroke(); }, 'Provyta'); sy+=2*mm; }
+  // Skala, skalstock och norrpil längst ner i spalten
+  let by=my+mh-30*mm; g.fillStyle='#111'; g.font=`700 ${3.4*mm}px system-ui,sans-serif`; g.fillText('Skala 1:'+fmt(skala,0)+' ('+PAPPER[o.papper||'a4l'][2].split(' ')[0]+')', sx, by); by+=5*mm;
+  const stegM=[5000,2000,1000,500,250,200,100,50,25,20,10,5].find(s=>4*s/mpp<=SID-8*mm) || 5, stegPx=stegM/mpp;
+  for (let i=0;i<4;i++){ g.fillStyle=i%2?'#fff':'#111'; g.fillRect(sx+i*stegPx, by, stegPx, 2*mm); } g.strokeStyle='#111'; g.lineWidth=0.2*mm; g.strokeRect(sx, by, 4*stegPx, 2*mm);
+  g.font=`${2.6*mm}px system-ui,sans-serif`; g.fillStyle='#111'; g.textAlign='center'; [0,2,4].forEach(i=>g.fillText(String(i*stegM)+(i===4?' m':''), sx+i*stegPx, by+4.5*mm));
+  const nx=W-M-8*mm, ny=my+mh-44*mm; g.beginPath(); g.moveTo(nx,ny-6*mm); g.lineTo(nx+3*mm,ny+3*mm); g.lineTo(nx,ny+1*mm); g.lineTo(nx-3*mm,ny+3*mm); g.closePath(); g.fillStyle='#111'; g.fill();
+  g.font=`700 ${3.4*mm}px system-ui,sans-serif`; g.fillText('N', nx, ny-9*mm);
+  g.textAlign='left'; g.font=`${2.4*mm}px system-ui,sans-serif`; g.fillStyle='#555';
+  g.fillText('SWEREF 99 TM · '+new Date().toLocaleDateString('sv-SE')+' · Fältstöd', sx, my+mh-2*mm);
+  // PDF med en sida och en JPEG-bild
+  const jpg=new Uint8Array(await (await new Promise(r=>c.toBlob(r,'image/jpeg',0.9))).arrayBuffer());
+  return pdfMedBild(jpg, W, H, PW/25.4*72, PH/25.4*72);
+}
+function pdfMedBild(jpg, iw, ih, pw, ph){
+  const enc=new TextEncoder(), delar=[], ofs=[]; let len=0;
+  const lagg=x=>{ const b=typeof x==='string'?enc.encode(x):x; delar.push(b); len+=b.length; };
+  const obj=(n,s)=>{ ofs[n]=len; lagg(n+' 0 obj\n'); if(Array.isArray(s)) s.forEach(lagg); else lagg(s); lagg('\nendobj\n'); };
+  const inn=`q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im0 Do Q`;
+  lagg('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  obj(4,[`<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`, jpg, '\nendstream']);
+  obj(5,`<< /Length ${inn.length} >>\nstream\n${inn}\nendstream`);
+  const xref=len; let x='xref\n0 6\n0000000000 65535 f \n'; for(let i=1;i<=5;i++) x+=String(ofs[i]).padStart(10,'0')+' 00000 n \n';
+  lagg(x+`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const ut=new Uint8Array(len); let o=0; delar.forEach(b=>{ ut.set(b,o); o+=b.length; }); return ut;
+}
+
 // Kartexporten visas under Resultat, så att all export finns på ett ställe.
 function kartaResKort(){
   const avdMed=S.avd.filter(a=>a.geom).length, ytMed=S.avd.reduce((s,a)=>s+(a.ytor||[]).filter(y=>y.pos).length,0), nLin=(S.linjer||[]).length;
@@ -1066,6 +1245,9 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <p><b>Ändra en linje.</b> I redigeringen trycker du på linjen. Byt linjetyp i listan, <b>Dela linje vid siktet</b>, <b>Ta bort linje</b> eller <b>Ändra brytpunkter</b>. Där trycker du på en brytpunkt (blir röd), flyttar kartan och trycker <b>Flytta hit</b>, eller puttar den med pilarna. Anslutande linjer följer med när en gemensam brytpunkt flyttas. Ytor och arealer räknas om direkt. <b>Ångra</b> finns i redigeringen, och appen sparar en version före varje redigering (Inställningar → Återställ tidigare version). Sökavståndet ställer du in under ☰ → Ritverktyg.</p>
    <p><b>Provytor.</b> Tryck ◎ för att visa din position. Stå på provytan och tryck <b>+ Provyta här</b>; en ny yta skapas i den avdelning du står i, med GPS-positionen. I ytformuläret kan du också trycka <b>Spara ytans GPS-position</b>.</p>
    <p><b>Flera bakgrundskartor.</b> Ortofoto och topografisk karta (GeoTIFF) läses in som var sitt kartpaket. Ge dem tydliga namn, till exempel Orto och Topo. När båda är ikryssade visas en i taget, och knappen <b>▦</b> på kartan växlar mellan dem. Gränser och linjer syns hela tiden. Båda följer med när du trycker Skicka objekt + karta.</p>
+   <p><b>GPS i fält.</b> Tryck <b>◎</b> för att starta. Kartan följer då med när du går (knappen är helfylld), och en pil visar åt vilket håll du rör dig. Flyttar du kartan med fingret slutar den följa. Tryck ◎ igen för att följa igen, och en gång till för att stänga av. Rutan bredvid visar noggrannheten (grön under 5 m, gul upp till 15 m, röd sämre). Skärmen hålls vaken medan kartan följer dig. För att spara batteri pausas GPS:en när appen göms eller när du lämnar kartfliken, och den startar igen när du kommer tillbaka till kartan. Mobilens GPS ger oftast 3–10 m under trädkronor. För bättre noggrannhet går en extern GNSS-mottagare att para med telefonen.</p>
+   <p><b>Teman, till exempel vid intrång.</b> KML-lager som vägrätt, tillfällig nyttjanderätt, mark som återgår och enskild väg blir egna lager. Det gäller både när de ligger i olika KML-filer och när de ligger i mappar i samma fil. Under ☰ tänder och släcker du varje lager med bocken, och färgen ändrar du med färgrutan. Färger från KML-filen används om de finns. Lagren följer med i Skicka objekt + karta och syns i PDF-utskriften med teckenförklaring (släckta lager kommer inte med).</p>
+   <p><b>Skriv ut karta (PDF).</b> Under ☰ → Skriv ut karta väljer du utsnitt (hela objektet eller det som syns på skärmen), skala, papper (A4 eller A3) och bakgrund (ortofoto, topografisk karta eller ingen). PDF:en får avdelningar i pcSKOG-färger med avd-ID och huggningsklass, linjer, provytor, teckenförklaring, skala, skalstock och norrpil. Den skapas bara när du trycker Skapa PDF, så kartan går inte långsammare.</p>
    <p><b>Färger som i pcSKOG.</b> Skogsavdelningarna färgas efter huggningsklass (K röd/rosa, R blå, G grön, S grå) och övrig mark efter ägoslag (åker och bete gul, tomt orange, vatten turkos). Etiketten visar avd-ID och huggningsklass. Linjerna ritas som i pcSKOG: avdelningsgräns svart prickad, ägoslagsgräns svart heldragen, traktorväg svart streckad, bäck/dike mörkblå, fastighetsgräns orangeröd streckad och allmän väg orange. Knappen <b>Färg</b> ändrar hur starka färgerna är, och teckenförklaringen finns under ☰.</p>
    <p><b>Tillbaka till pcSKOG.</b> Under <b>Resultat → Till pcSKOG (karta)</b> → <b>pcSKOG-plan (Forestand)</b> får du en xml-fil med avdelningarna (avd-ID, areal, ägoslag, huggningsklass, SI, ålder, volym, trädslag med dgv), ytorna och alla linjer. Öppna den i pcSKOG med <b>Arkiv → Öppna pcSKOG arkiv</b> och välj att lägga till den som ny plan. Bara kartans linjer: <b>Shapefil</b> får du en zip med <b>pcskog_linjer</b> (alla linjer med kolumnen <b>LINJEKOD</b>), avdelningsytor med avd-ID och areal, och provytor, i SWEREF 99 TM. I pcSKOG: lägg till filen som tema, <b>Importera linjer</b> → <b>Tilldela efter kolumn</b> → LINJEKOD. KML och GeoJSON finns också. BM-filerna påverkas inte.</p>
    <p class="mut">Linjer, avd-ID och provytepositioner följer med i säkerhetskopian. Själva ortofotot gör det inte; spara kartpaketet på datorn så att du kan läsa in det igen.</p>`); }
