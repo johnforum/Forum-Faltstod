@@ -31,8 +31,18 @@ function skapaCRS(){
 // Tom genomskinlig bild för rutor utan ortofoto (en img utan källa kan ritas med en grå kant).
 const TOM_GIF='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const RutLager = () => L.GridLayer.extend({ createTile(c, done){ const img=document.createElement('img'); img.alt='';
-  rutaHamta(this.options.pid+'/'+c.z+'/'+c.x+'/'+c.y).then(b=>{ if(!b){ img.src=TOM_GIF; return done(null,img); } const u=URL.createObjectURL(b); img.onload=img.onerror=()=>{ URL.revokeObjectURL(u); done(null,img); }; img.src=u; }).catch(()=>done(null,img));
+  const gra=this.options.graKant;
+  rutaHamta(this.options.pid+'/'+c.z+'/'+c.x+'/'+c.y).then(async b=>{ if(!b){ img.src=TOM_GIF; return done(null,img); }
+    if (gra && b.type!=='image/png'){ const f=await utanGraKant(b); if(f){ img.onload=img.onerror=()=>done(null,img); img.src=f; return; } }
+    const u=URL.createObjectURL(b); img.onload=img.onerror=()=>{ URL.revokeObjectURL(u); done(null,img); }; img.src=u; }).catch(()=>done(null,img));
   return img; } });
+// Kartpaket gjorda före sw v25 har grå (#cfd4cc) fyllning utanför ortofotot i JPEG-rutorna. Gör den genomskinlig vid visning.
+async function utanGraKant(b){
+  try { const bm=await createImageBitmap(b), c=document.createElement('canvas'); c.width=bm.width; c.height=bm.height; const g=c.getContext('2d'); g.drawImage(bm,0,0);
+    const id=g.getImageData(0,0,c.width,c.height), d=id.data; let n=0;
+    for (let i=0;i<d.length;i+=4){ if (Math.abs(d[i]-207)<7 && Math.abs(d[i+1]-212)<7 && Math.abs(d[i+2]-204)<7){ d[i+3]=0; n++; } }
+    if (!n) return null; g.putImageData(id,0,0); return c.toDataURL('image/png'); } catch(e){ return null; }
+}
 
 // ---- Översiktskarta: OpenStreetMap (bara med nät) ----
 // OSM-rutorna är i Web Mercator. Varje kartruta i SWEREF 99 TM ritas av de OSM-rutor som täcker den, med en affin
@@ -266,7 +276,7 @@ async function laddaPaket(){
   K.paket.forEach((p,i)=>{
     if (K.lagerPaket[p.id]) return;
     const lager=[];
-    if (p.rutor){ const RL=RutLager(); const rl=new RL({pid:p.id, minNativeZoom:p.minZ, maxNativeZoom:p.maxZ, maxZoom:21, bounds:L.latLngBounds(tillLL([p.box[0],p.box[1]]), tillLL([p.box[2],p.box[3]])), zIndex:1+i}); rl._raster=true; lager.push(rl);
+    if (p.rutor){ const RL=RutLager(); const rl=new RL({pid:p.id, graKant:!p.kantPng, minNativeZoom:p.minZ, maxNativeZoom:p.maxZ, maxZoom:21, bounds:L.latLngBounds(tillLL([p.box[0],p.box[1]]), tillLL([p.box[2],p.box[3]])), zIndex:1+i}); rl._raster=true; lager.push(rl);
       // Ortofoto i flera rutor (t.ex. från Lantmäteriets STAC): visa rutnätet i översikten, som i Fjällkartan.
       if (p.rutBoxar){ const rg=L.featureGroup(); p.rutBoxar.forEach(b=>L.polygon([[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(tillLL),{renderer:K.rend, color:'#c62828', weight:1.2, fill:true, fillColor:'#c62828', fillOpacity:0.06, interactive:false}).addTo(rg)); rg._rutnat=true; lager.push(rg); } }
     (p.lager||[]).forEach(l=>{ if (l.iObjekt) return; // linjer som lagts in i objektet ritas och ändras där
@@ -1048,7 +1058,7 @@ async function skapaPaket(){
     lager.forEach((l,i)=>{ const v=F.vektor.filter(v=>v.med && !v.fel)[i]; if (v.typ!=='punkt'){ l.kod=v.kod; l.ltyp=v.ltyp; l.ytorAv=!!v.ytorAv; if(v.typ==='linje' && (v.kod!=null||v.ytorAv)) l.farg=ltyp(v.kod!=null?v.kod:53)[2]; } });
     let vbox=null; lager.forEach(l=>l.obj.forEach(o=>{ const b=geomBox(o.g); vbox = vbox ? [Math.min(vbox[0],b[0]),Math.min(vbox[1],b[1]),Math.max(vbox[2],b[2]),Math.max(vbox[3],b[3])] : b; }));
     if (!box && !vbox) throw new Error('Inget att lägga i paketet.');
-    const meta={id, namn, skapad:Date.now(), box: box||vbox, lager, rutor:0, minZ:0, maxZ:0, storlek:0, rasterNamn: F.raster.length>3 ? F.raster.length+' ortofotorutor' : F.raster.map(r=>r.namn).filter(Boolean).join(', '), rutBoxar: F.raster.length>1 ? F.raster.map(r=>r.box.map(Math.round)) : null};
+    const meta={id, namn, skapad:Date.now(), box: box||vbox, lager, rutor:0, minZ:0, maxZ:0, storlek:0, rasterNamn: F.raster.length>3 ? F.raster.length+' ortofotorutor' : F.raster.map(r=>r.namn).filter(Boolean).join(', '), rutBoxar: F.raster.length>1 ? F.raster.map(r=>r.box.map(Math.round)) : null, kantPng:true};
     if (F.raster.length){ const {rutor, minZ}=await byggRutor(F.raster, box, maxZ, framsteg); framsteg('Sparar i enheten…');
       const par=[...rutor].map(([k,b])=>[id+'/'+k,b]); await rutorSpara(par);
       Object.assign(meta, {rutor:rutor.size, minZ, maxZ, storlek:par.reduce((s,[,b])=>s+b.size,0)}); }
