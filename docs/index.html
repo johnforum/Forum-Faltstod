@@ -696,6 +696,7 @@ function vRes(){
    <section class="card noprint"><h2>Till BM-win</h2>${(()=>{const d=bmData(); return d.fel.length?`<div class="msgs">${d.fel.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:'';})()}
     <p class="mut">Körningsnummer: ${esc((tolkaKorning(S.objekt.bmNr)||{}).visa||'inte angivet (Inställningar)')}. Avdelningsfilen innehåller fältuppgifterna. Huvudfilen innehåller objektuppgifter och standardvärden för prislistor och kalkylräntor.</p>
     <div class="row"><button class="pri" data-act="bmZip">Alla BM-filer (zip)</button></div><p class="mut">Zip-filen innehåller D- och M-filerna (.00A och .00E) för körningen. Packa upp dem i BM-win:s datamapp, där körningarna ligger. Då visas körningen i BM-win under Välj körningsnummer. Använd ett körningsnummer som inte redan finns i BM-win.</p></section>
+   ${typeof kartaResKort==='function'?kartaResKort():''}
    <section class="card noprint"><h2>Exportera</h2><div class="row">
     <button class="pri" data-act="csvAvd">Avdelningar (CSV)</button><button data-act="csvYtor">Ytdata (CSV)</button><button data-act="skrivut">Skriv ut / PDF</button></div>
     <p class="mut">CSV-filerna öppnas direkt i svenskt Excel (semikolon, decimalkomma).</p></section>`;

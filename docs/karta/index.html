@@ -1773,6 +1773,7 @@ function vRes(){
    <section class="card noprint"><h2>Till BM-win</h2>${(()=>{const d=bmData(); return d.fel.length?`<div class="msgs">${d.fel.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:'';})()}
     <p class="mut">Körningsnummer: ${esc((tolkaKorning(S.objekt.bmNr)||{}).visa||'inte angivet (Inställningar)')}. Avdelningsfilen innehåller fältuppgifterna. Huvudfilen innehåller objektuppgifter och standardvärden för prislistor och kalkylräntor.</p>
     <div class="row"><button class="pri" data-act="bmZip">Alla BM-filer (zip)</button></div><p class="mut">Zip-filen innehåller D- och M-filerna (.00A och .00E) för körningen. Packa upp dem i BM-win:s datamapp, där körningarna ligger. Då visas körningen i BM-win under Välj körningsnummer. Använd ett körningsnummer som inte redan finns i BM-win.</p></section>
+   ${typeof kartaResKort==='function'?kartaResKort():''}
    <section class="card noprint"><h2>Exportera</h2><div class="row">
     <button class="pri" data-act="csvAvd">Avdelningar (CSV)</button><button data-act="csvYtor">Ytdata (CSV)</button><button data-act="skrivut">Skriv ut / PDF</button></div>
     <p class="mut">CSV-filerna öppnas direkt i svenskt Excel (semikolon, decimalkomma).</p></section>`;
@@ -2530,7 +2531,7 @@ function kartKlick(e){
     case 'visaPaket': { const p=K.paket.find(x=>x.id===b.dataset.id); if(p){ K.karta.fitBounds(L.latLngBounds(tillLL([p.box[0],p.box[1]]),tillLL([p.box[2],p.box[3]]))); K.el.querySelector('.kpanel').hidden=true; } return; }
     case 'bekrPaket': K.bekr='paket:'+b.dataset.id; return visaPanel();
     case 'taBortPaket': return paketTaBort(b.dataset.id).then(laddaPaket).then(()=>{ ktoast('Kartpaketet är borttaget.'); visaPanel(); });
-    case 'sparaPaket': return exporteraPaket(b.dataset.id, b.dataset.obj==='1');
+    case 'sparaPaket': return exporteraPaket(b.dataset.obj==='1');
     case 'bekrObjekt': K.bekr='objekt'; return visaObjektVal();
     case 'bytObjekt': return bytObjekt();
     case 'delaFore': return Promise.resolve(delaKopia()).then(()=>visaObjektVal());
@@ -2600,16 +2601,15 @@ async function visaPanel(){
    ${K.paket.length? K.paket.map(x=>{ const nAvd=(x.lager||[]).filter(l=>l.roll==='avd').reduce((s,l)=>s+l.obj.length,0), nLin=(x.lager||[]).filter(l=>!l.iObjekt && ((l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv))).reduce((s,l)=>s+l.obj.length,0);
      return `<div class="kpaket"><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="visa" data-id="${esc(x.id)}" ${x.dold?'':'checked'} style="width:22px;min-height:22px"> <b>${esc(x.namn)}</b></label>
      <div class="mut">${x.rutor?x.rutor+' kartbilder, '+fmt(KART.RES0/Math.pow(2,x.maxZ),2)+' m/pixel':'Inget ortofoto'}${(x.lager||[]).map(l=>', '+esc(l.namn)+' ('+l.obj.length+')').join('')} · ${mb(x.storlek||0)}</div>
-     <div class="row" style="margin-top:6px"><button data-k="visaPaket" data-id="${esc(x.id)}">Visa</button><button data-k="sparaPaket" data-obj="1" data-id="${esc(x.id)}">Skicka objekt + karta</button><button data-k="sparaPaket" data-id="${esc(x.id)}">Bara kartan</button>${nLin?`<button data-k="linjerFranPaket" data-id="${esc(x.id)}">Lägg in ${nLin} linjer i objektet</button>`:''}${nAvd?`<button data-k="avdFranPaket" data-id="${esc(x.id)}">Lägg in ${nAvd} avdelningsgränser</button>`:''}${K.bekr==='paket:'+x.id?`<button class="confirm" data-k="taBortPaket" data-id="${esc(x.id)}">Bekräfta: ta bort paketet</button>`:`<button class="danger" data-k="bekrPaket" data-id="${esc(x.id)}">Ta bort</button>`}</div></div>`; }).join('') : '<p class="mut">Inga kartpaket ännu.</p>'}
+     <div class="row" style="margin-top:6px"><button data-k="visaPaket" data-id="${esc(x.id)}">Visa</button>${nLin?`<button data-k="linjerFranPaket" data-id="${esc(x.id)}">Lägg in ${nLin} linjer i objektet</button>`:''}${nAvd?`<button data-k="avdFranPaket" data-id="${esc(x.id)}">Lägg in ${nAvd} avdelningsgränser</button>`:''}${K.bekr==='paket:'+x.id?`<button class="confirm" data-k="taBortPaket" data-id="${esc(x.id)}">Bekräfta: ta bort paketet</button>`:`<button class="danger" data-k="bekrPaket" data-id="${esc(x.id)}">Ta bort</button>`}</div></div>`; }).join('') : '<p class="mut">Inga kartpaket ännu.</p>'}
+   ${K.paket.length?`<h3>Skicka till iPad/iPhone</h3><p class="mut" style="margin-top:0">Alla ikryssade kartpaket (${K.paket.filter(x=>!x.dold).length} st, t.ex. ortofoto och gränser) kommer med i samma fil.</p>
+   <div class="row"><button class="pri" data-k="sparaPaket" data-obj="1">Skicka objekt + karta</button><button data-k="sparaPaket">Bara kartan</button></div>`:''}
    <h3>Läs in</h3>
    <p class="mut" style="margin-top:0">Välj ett <b>kartpaket</b> (.zip som skapats i Fältstöd), eller förbered ett nytt från <b>ortofoto</b> (.tif, gärna med .tfw) och <b>gränser</b> (shapefil: .shp + .dbf + .prj, eller .gpkg). Markera alla filer på en gång. Gör det helst på datorn och skicka sedan paketet till iPad/iPhone.</p>
    <label class="kfilknapp"><span>Välj filer…</span><input type="file" multiple data-kf="filer" hidden accept=".zip,.xml,.kml,.kmz,.tif,.tiff,.tfw,.jpg,.jpeg,.jgw,.png,.pgw,.wld,.shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json"></label>
    <h3>Ritverktyg</h3><div class="grid"><div><label for="k-fast">Vidhäftning (sökavstånd)</label><select id="k-fast" data-kf="fast">${[['av','Av'],['liten','Nära (6 px)'],['normal','Normalt (12 px)'],['stor','Långt (24 px)']].map(([v,t])=>`<option value="${v}" ${K.fastLage===v?'selected':''}>${t}</option>`).join('')}</select></div></div>
    <label class="row" style="margin:8px 0 0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="tryck" ${K.tryck?'checked':''} style="width:22px;min-height:22px"> Sätt punkter även genom att trycka direkt i kartan (bra med mus, mindre noggrant med finger)</label>
-   <h3>Exportera till pcSKOG m.fl.</h3><p class="mut" style="margin-top:0">${(S.linjer||[]).length} linjer, ${avdMed} avdelningar med yta, ${ytMed} provytor med position. SWEREF 99 TM.</p>
-   <p class="mut"><b>Shapefil</b> innehåller <b>pcskog_linjer</b> med kolumnen LINJEKOD (pcSKOG: Importera linjer → Tilldela efter kolumn), avdelningsytor med avd-ID och areal, och provytor.</p>
-   <p class="mut"><b>pcSKOG-plan (Forestand)</b> innehåller avdelningarna med avd-ID, areal, ägoslag, huggningsklass, SI, ålder, volym och trädslag, ytorna och alla linjer. Öppna den i pcSKOG med Arkiv → Öppna pcSKOG arkiv.</p>
-   <div class="row"><button class="pri" data-k="forestand" ${avdMed+(S.linjer||[]).length?'':'disabled'}>pcSKOG-plan (Forestand)</button><button data-k="shape" ${avdMed+ytMed+(S.linjer||[]).length?'':'disabled'}>Shapefil (zip)</button><button data-k="kml" ${avdMed+ytMed?'':'disabled'}>KML (pcSKOG, Google Earth)</button><button data-k="geojson" ${avdMed+ytMed?'':'disabled'}>GeoJSON</button></div>
+   <h3>Exportera</h3><p class="mut" style="margin-top:0">All export (pcSKOG-plan, shapefil, KML och BM-filer) finns under <button class="lank" data-go="res">Resultat</button>.</p>
    <p class="mut">${est}</p>`;
   p.hidden=false;
 }
@@ -2623,7 +2623,7 @@ async function lasInFiler(filer, tillagg){
     let alla=[], installerat=false;
     for (const f of filer){
       if (/\.(zip|kmz)$/i.test(f.name)){ const lista=await zipLista(f);
-        if (lista.some(x=>x.namn==='faltstod-kartpaket.json')) { await installeraPaket(lista, f.name); installerat=true; continue; }
+        if (lista.some(x=>/(^|\/)faltstod-kartpaket\.json$/.test(x.namn))) { await installeraAlla(lista, f.name); installerat=true; continue; }
         for (const x of lista) if(!/(^|\/)(__MACOSX|\.)/.test(x.namn)) alla.push({name:x.namn.split('/').pop(), stig:/\.kmz$/i.test(f.name)&&/\.kml$/i.test(x.namn)?f.name.replace(/\.kmz$/i,'.kml'):x.namn, size:x.size, hamta:()=>x.blob()}); }
       else alla.push({name:f.name, stig:f.name, size:f.size, hamta:()=>Promise.resolve(f)});
     }
@@ -2822,22 +2822,37 @@ async function skapaPaket(){
     F.raster.forEach(r=>r.bm&&r.bm.close&&r.bm.close()); K.forberedda=null;
     await laddaPaket(); K.karta.fitBounds(L.latLngBounds(tillLL([meta.box[0],meta.box[1]]),tillLL([meta.box[2],meta.box[3]])));
     p.innerHTML = `<h2>Kartpaketet är klart</h2><p><b>${esc(namn)}</b> (${mb(meta.storlek)}) är sparat i den här enheten och visas i kartan.</p>
-     <p><b>Förbered objektet här innan du skickar:</b> fyll i fastighet, län och kommun under <b>Avdelningar</b>, och tryck <b>Lägg in linjerna i objektet</b> (förtolkningen från pcSKOG). Avd-ID kan sättas här eller i fält. Tryck sedan <b>Skicka objekt + karta</b>. Då hamnar objektet, avdelningarna och kartan i en enda fil.</p>
+     <p><b>Förbered objektet här innan du skickar:</b> fyll i fastighet, län och kommun under <b>Avdelningar</b>, och tryck <b>Lägg in linjerna i objektet</b> (förtolkningen från pcSKOG). Avd-ID kan sättas här eller i fält. Tryck sedan <b>Skicka objekt + karta</b>. Då hamnar objektet, avdelningarna och alla ikryssade kartpaket (ortofoto och gränser) i en enda fil.</p>
      <p>Skicka filen till iPad/iPhone (OneDrive, e-post eller AirDrop). Öppna Fältstöd där, gå till Karta → ☰ → Välj filer och välj zip-filen.</p>
-     <div class="row"><button class="pri" data-k="sparaPaket" data-obj="1" data-id="${id}">Skicka objekt + karta</button><button data-k="sparaPaket" data-id="${id}">Bara kartan</button>${lager.some(l=>(l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv))?`<button class="pri" data-k="linjerFranPaket" data-id="${id}">Lägg in linjerna i objektet</button>`:''}${lager.some(l=>l.roll==='avd')?`<button data-k="avdFranPaket" data-id="${id}">Lägg in avdelningsgränser här</button>`:''}<button data-k="stangPanel">Stäng</button></div>`;
+     <div class="row"><button class="pri" data-k="sparaPaket" data-obj="1">Skicka objekt + karta</button><button data-k="sparaPaket">Bara kartan</button>${lager.some(l=>(l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv))?`<button class="pri" data-k="linjerFranPaket" data-id="${id}">Lägg in linjerna i objektet</button>`:''}${lager.some(l=>l.roll==='avd')?`<button data-k="avdFranPaket" data-id="${id}">Lägg in avdelningsgränser här</button>`:''}<button data-k="stangPanel">Stäng</button></div>`;
   } catch(e){ framsteg(''); knapp.disabled=false; ktoast('Kartpaketet kunde inte skapas: '+(e.message||e)); fr.textContent='Fel: '+(e.message||e); }
 }
-async function exporteraPaket(id, medObjekt){
-  const p=K.paket.find(x=>x.id===id); if(!p) return; ktoast('Packar filen…');
-  const rutor = await kdb('rutor','readonly',st=>st.getAllKeys(IDBKeyRange.bound(id+'/', id+'/￿')));
-  const filer=[['faltstod-kartpaket.json', new TextEncoder().encode(JSON.stringify(Object.assign({}, p, {format:1, dold:undefined})))]];
-  for (let i=0;i<(rutor||[]).length;i+=200){ const del=rutor.slice(i,i+200); const blobs=await kdb('rutor','readonly',st=>{ const ut=[]; del.forEach(k=>{ const r=st.get(k); r.onsuccess=()=>ut.push([k,r.result]); }); return {get result(){ return ut; }}; });
-    for (const [k,b] of blobs) filer.push(['rutor/'+k.slice(id.length+1)+'.jpg', new Uint8Array(await b.arrayBuffer())]); }
+// Alla ikryssade (synliga) kartpaket skickas i samma fil. Ett paket: som förut i roten. Flera: paket/<id>/...
+async function exporteraPaket(medObjekt){
+  const lista=K.paket.filter(x=>!x.dold); if(!lista.length && !medObjekt) return ktoast('Kryssa i minst ett kartpaket.');
+  ktoast('Packar filen…'); const filer=[];
+  for (const p of lista){ const id=p.id, pre = lista.length===1 ? '' : 'paket/'+id+'/';
+    const rutor = await kdb('rutor','readonly',st=>st.getAllKeys(IDBKeyRange.bound(id+'/', id+'/\uffff')));
+    filer.push([pre+'faltstod-kartpaket.json', new TextEncoder().encode(JSON.stringify(Object.assign({}, p, {format:1, dold:undefined})))]);
+    for (let i=0;i<(rutor||[]).length;i+=200){ const del=rutor.slice(i,i+200); const blobs=await kdb('rutor','readonly',st=>{ const ut=[]; del.forEach(k=>{ const r=st.get(k); r.onsuccess=()=>ut.push([k,r.result]); }); return {get result(){ return ut; }}; });
+      for (const [k,b] of blobs) filer.push([pre+'rutor/'+k.slice(id.length+1)+'.jpg', new Uint8Array(await b.arrayBuffer())]); } }
   if (medObjekt) filer.push(['faltstod-objekt.json', new TextEncoder().encode(JSON.stringify(S))]);
-  const namn=(medObjekt && S.objekt.fastighet ? S.objekt.fastighet : p.namn).replace(/[^\wåäöÅÄÖ\-]+/g,'_');
+  const namn=(medObjekt && S.objekt.fastighet ? S.objekt.fastighet : (lista[0]||{}).namn||'Karta').replace(/[^\wåäöÅÄÖ\-]+/g,'_');
   sparaFil((medObjekt?'Objekt_':'Kartpaket_')+namn+'.zip', zipFiler(filer), 'application/zip');
 }
-async function installeraPaket(lista, filnamn){
+// En zip kan innehålla ett eller flera kartpaket, och objektet.
+async function installeraAlla(lista, filnamn){
+  const pre=lista.filter(x=>/(^|\/)faltstod-kartpaket\.json$/.test(x.namn)).map(x=>x.namn.slice(0, x.namn.length-'faltstod-kartpaket.json'.length));
+  for (const p of pre) await installeraPaket(lista.filter(x=>x.namn.startsWith(p)).map(x=>Object.assign({}, x, {namn:x.namn.slice(p.length), blob:x.blob})), filnamn, true);
+  const objF=lista.find(x=>x.namn==='faltstod-objekt.json');
+  if (objF){ const d=JSON.parse(await (await objF.blob()).text());
+    if (d && Array.isArray(d.avd)){ K.vantandeObjekt=d;
+      if (!S.avd.length && !S.objekt.fastighet) return bytObjekt();
+      K.bekr=null; return visaObjektVal(); } }
+  K.el.querySelector('.kpanel').hidden=true;
+  ktoast(pre.length>1 ? pre.length+' kartpaket är inlästa.' : 'Kartpaketet är inläst.');
+}
+async function installeraPaket(lista, filnamn, utanObjekt){
   const p=K.el.querySelector('.kpanel'), metaF=lista.find(x=>x.namn==='faltstod-kartpaket.json'), meta=JSON.parse(await (await metaF.blob()).text());
   if (K.paket.find(x=>x.id===meta.id)) await paketTaBort(meta.id);
   const rut=lista.filter(x=>x.namn.startsWith('rutor/')); let par=[];
@@ -2845,13 +2860,8 @@ async function installeraPaket(lista, filnamn){
     if (par.length>=150 || i===rut.length-1){ await rutorSpara(par); par=[]; p.innerHTML=`<h2>Läser in kartpaket…</h2><p>${Math.round(100*(i+1)/rut.length)} %</p>`; } }
   delete meta.format; await kdb('paket','readwrite',st=>st.put(meta));
   await laddaPaket(); K.karta.fitBounds(L.latLngBounds(tillLL([meta.box[0],meta.box[1]]),tillLL([meta.box[2],meta.box[3]])));
-  const objF=lista.find(x=>x.namn==='faltstod-objekt.json');
-  if (objF){ const d=JSON.parse(await (await objF.blob()).text());
-    if (d && Array.isArray(d.avd)){ K.vantandeObjekt=d;
-      if (!S.avd.length && !S.objekt.fastighet) return bytObjekt();
-      K.bekr=null; return visaObjektVal(); } }
-  K.el.querySelector('.kpanel').hidden=true;
-  ktoast('Kartpaketet '+meta.namn+' är inläst.');
+  if (utanObjekt) return;
+  return installeraAlla(lista.filter(x=>x.namn==='faltstod-objekt.json'), filnamn);
 }
 function visaObjektVal(){
   const d=K.vantandeObjekt, p=K.el.querySelector('.kpanel'); if(!d) return;
@@ -3080,6 +3090,18 @@ function kartaAvdRad(a){
 function kartaYtaRad(a, y){
   return `<div class="wide kartrad">${y.pos?`Position sparad${y.pos.acc!=null?' (±'+y.pos.acc+' m)':''}. <button class="lank" data-kk="visaYta">Visa på kartan</button> · <button class="lank" data-kk="ytaGps">Uppdatera med GPS</button>`:`<button data-kk="ytaGps">Spara ytans GPS-position</button>`}</div>`;
 }
+// Kartexporten visas under Resultat, så att all export finns på ett ställe.
+function kartaResKort(){
+  const avdMed=S.avd.filter(a=>a.geom).length, ytMed=S.avd.reduce((s,a)=>s+(a.ytor||[]).filter(y=>y.pos).length,0), nLin=(S.linjer||[]).length;
+  return `<section class="card noprint"><h2>Till pcSKOG (karta)</h2><p class="mut" style="margin-top:-4px">${nLin} linjer, ${avdMed} avdelningar med yta, ${ytMed} provytor med position. SWEREF 99 TM.</p>
+   <div class="row"><button class="pri" data-kx="forestand" ${avdMed+nLin?'':'disabled'}>pcSKOG-plan (Forestand)</button><button data-kx="shape" ${avdMed+ytMed+nLin?'':'disabled'}>Shapefil (zip)</button><button data-kx="kml" ${avdMed+ytMed?'':'disabled'}>KML (pcSKOG, Google Earth)</button><button data-kx="geojson" ${avdMed+ytMed?'':'disabled'}>GeoJSON</button></div>
+   <p class="mut"><b>pcSKOG-plan (Forestand)</b> innehåller avdelningarna med avd-ID, areal, ägoslag, huggningsklass, SI, ålder, volym och trädslag, ytorna och alla linjer. Öppna den i pcSKOG med Arkiv → Öppna pcSKOG arkiv.</p>
+   <p class="mut"><b>Shapefil</b> innehåller <b>pcskog_linjer</b> med kolumnen LINJEKOD (pcSKOG: Importera linjer → Tilldela efter kolumn), avdelningsytor med avd-ID och areal, och provytor.</p></section>`;
+}
+document.addEventListener('click', e=>{
+  const b=e.target.closest('button[data-kx]'); if(!b) return;
+  ({forestand:exporteraForestand, shape:exporteraShape, kml:exporteraKml, geojson:exporteraGeojson})[b.dataset.kx]();
+});
 document.addEventListener('click', e=>{
   const b=e.target.closest('button[data-kk]'); if(!b) return; const a=getAvd(); if(!a) return;
   const k=b.dataset.kk;
@@ -3101,12 +3123,12 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <ul><li>pcSKOG:s KML innehåller bara linjer och inga avdelningsnummer. Linjerna delas upp per linjetyp med pcSKOG:s linjekoder (16 Fastighet, 51 Ägoslag, 53 Avdelning, 29 Riket, 41 Bäck/dike, 23 Traktorväg). Bäck/dike och traktorväg följer med men bildar inga ytor.</li>
    <li>En avdelning kan bestå av flera ytor: tryck på ytan och <b>Koppla till befintlig avdelning</b>. Ytor utan avd-ID visas <b>röda med ?</b>. Avd-ID kan sättas på datorn eller i fält.</li>
    <li>Ortofotot måste vara i SWEREF 99 TM. Gränser får också vara i RT 90 2,5 gon V eller SWEREF 99 lokal zon; de räknas om. 0,5 m upplösning räcker oftast.</li></ul>
-   <p><b>Flytta till iPad/iPhone.</b> Fyll i fastighet, län och kommun under <b>Avdelningar</b>. Tryck <b>Skicka objekt + karta</b> och skicka zip-filen till enheten (OneDrive, e-post eller AirDrop). På enheten: Karta → ☰ → Välj filer → välj zip-filen. Objektet, linjerna och ortofotot läses in på en gång och fungerar sedan utan nät.</p>
+   <p><b>Flytta till iPad/iPhone.</b> Fyll i fastighet, län och kommun under <b>Avdelningar</b>. Tryck <b>Skicka objekt + karta</b> och skicka zip-filen till enheten (OneDrive, e-post eller AirDrop). På enheten: Karta → ☰ → Välj filer → välj zip-filen. Alla ikryssade kartpaket kommer med, även om ortofoto och gränser lästes in vid olika tillfällen. Objektet, linjerna, gränserna och ortofotot läses in på en gång och fungerar sedan utan nät.</p>
    <p><b>Avd-ID.</b> Tryck på en röd yta. Appen föreslår nästa lediga nummer; ändra med <b>−/+</b> eller skriv in det och tryck <b>Skapa avd</b>. Finns avdelningen redan i listan men utan yta, tryck <b>Koppla till befintlig</b>. Tryck på en avdelning för att byta nummer, öppna den, lägga en provyta, <b>Flytta avd-ID till siktet</b> (om ytan delats) eller <b>Ta bort avd-ID</b>.</p>
    <p><b>Redigera linjer.</b> Tryck <b>Redigera linjer</b> och sedan <b>Ny linje</b>, välj linjetyp i listan. Flytta kartan så att siktet <b>+</b> ligger rätt och tryck <b>+ Punkt</b> för varje brytpunkt; fingret skymmer då aldrig det du pekar på. Du kan också gå längs gränsen och trycka <b>+ GPS-punkt</b>. <b>Vidhäftning:</b> ringen runt siktet visar sökavståndet; när en befintlig linje eller brytpunkt är inom ringen visas en grön ring och punkten hamnar exakt på den. <b>Börja och sluta på en befintlig linje</b>, så delas ytan. Som i pcSKOG klipps avdelnings-, ägoslags- och fastighetslinjer av där de korsar andra gränslinjer, så att inga ändar sticker in i grannbeståndet; korsningen blir en gemensam brytpunkt. Väg och vattendrag klipps inte. Under ritningen finns <b>Radera sista</b>, <b>Kasta om</b> (fortsätt från början av linjen), <b>Rensa skiss</b> och <b>Linje klar</b>.</p>
    <p><b>Ändra en linje.</b> I redigeringen trycker du på linjen. Byt linjetyp i listan, <b>Dela linje vid siktet</b>, <b>Ta bort linje</b> eller <b>Ändra brytpunkter</b>. Där trycker du på en brytpunkt (blir röd), flyttar kartan och trycker <b>Flytta hit</b>, eller puttar den med pilarna. Anslutande linjer följer med när en gemensam brytpunkt flyttas. Ytor och arealer räknas om direkt. <b>Ångra</b> finns i redigeringen, och appen sparar en version före varje redigering (Inställningar → Återställ tidigare version). Sökavståndet ställer du in under ☰ → Ritverktyg.</p>
    <p><b>Provytor.</b> Tryck ◎ för att visa din position. Stå på provytan och tryck <b>+ Provyta här</b>; en ny yta skapas i den avdelning du står i, med GPS-positionen. I ytformuläret kan du också trycka <b>Spara ytans GPS-position</b>.</p>
-   <p><b>Tillbaka till pcSKOG.</b> Under ☰ → Exportera → <b>pcSKOG-plan (Forestand)</b> får du en xml-fil med avdelningarna (avd-ID, areal, ägoslag, huggningsklass, SI, ålder, volym, trädslag med dgv), ytorna och alla linjer. Öppna den i pcSKOG med <b>Arkiv → Öppna pcSKOG arkiv</b> och välj att lägga till den som ny plan. Bara kartans linjer: <b>Shapefil</b> får du en zip med <b>pcskog_linjer</b> (alla linjer med kolumnen <b>LINJEKOD</b>), avdelningsytor med avd-ID och areal, och provytor, i SWEREF 99 TM. I pcSKOG: lägg till filen som tema, <b>Importera linjer</b> → <b>Tilldela efter kolumn</b> → LINJEKOD. KML och GeoJSON finns också. BM-filerna påverkas inte.</p>
+   <p><b>Tillbaka till pcSKOG.</b> Under <b>Resultat → Till pcSKOG (karta)</b> → <b>pcSKOG-plan (Forestand)</b> får du en xml-fil med avdelningarna (avd-ID, areal, ägoslag, huggningsklass, SI, ålder, volym, trädslag med dgv), ytorna och alla linjer. Öppna den i pcSKOG med <b>Arkiv → Öppna pcSKOG arkiv</b> och välj att lägga till den som ny plan. Bara kartans linjer: <b>Shapefil</b> får du en zip med <b>pcskog_linjer</b> (alla linjer med kolumnen <b>LINJEKOD</b>), avdelningsytor med avd-ID och areal, och provytor, i SWEREF 99 TM. I pcSKOG: lägg till filen som tema, <b>Importera linjer</b> → <b>Tilldela efter kolumn</b> → LINJEKOD. KML och GeoJSON finns också. BM-filerna påverkas inte.</p>
    <p class="mut">Linjer, avd-ID och provytepositioner följer med i säkerhetskopian. Själva ortofotot gör det inte; spara kartpaketet på datorn så att du kan läsa in det igen.</p>`); }
 
 // ==== HÄNDELSER ====
