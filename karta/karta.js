@@ -17,7 +17,7 @@ function laddaSkript(src){ return new Promise((ok,nej)=>{ const s=document.creat
 // ---- Leaflet i SWEREF 99 TM ----
 let K = null; // kartans tillstånd
 // Kartans meddelanden: bara ett i taget, och längre tid för långa texter.
-function ktoast(t){ document.querySelectorAll('.toast').forEach(e=>e.remove()); const el=document.createElement('div'); el.className='toast'; el.style.bottom='auto'; el.style.top='calc(50% + 36px)'; el.textContent=t; document.body.appendChild(el); setTimeout(()=>el.remove(), Math.min(7000, 2600+String(t).length*30)); }
+function ktoast(t){ document.querySelectorAll('.toast').forEach(e=>e.remove()); const el=document.createElement('div'); el.className='toast'; el.style.bottom='auto'; el.style.top='calc(50% + 36px)'; el.style.pointerEvents='none'; el.textContent=t; document.body.appendChild(el); setTimeout(()=>el.remove(), Math.min(7000, 2600+String(t).length*30)); }
 const tillLL = p => { const [la,lo]=SWEREF.bak(p[0],p[1]); return L.latLng(la,lo); };
 const franLL = ll => SWEREF.fram(ll.lat, ll.lng).map(rund);
 const geomLL = g => { const gå=c=>typeof c[0]==='number'? tillLL(c) : c.map(gå); return gå(g.coordinates); };
@@ -714,17 +714,21 @@ function visaObjektVal(){
   p.innerHTML=`<h2>Kartan är inläst</h2><p>Filen innehåller också objektet <b>${esc(d.objekt&&d.objekt.fastighet||'utan namn')}</b> med ${d.avd.length} avdelningar.</p>
    <p>I appen finns nu <b>${esc(S.objekt.fastighet||'ett objekt utan namn')}</b> med ${S.avd.length} avdelningar${samma?' (samma objekt, kanske med nyare fältdata)':''}.</p>
    ${S.avd.length && (S.savedAt||0)>(S.senastKopia||0) ? `<div class="msgs"><p><b>Det nuvarande objektet har ändringar som inte har skickats som kopia.</b> Skicka en kopia innan du byter.</p><div class="row" style="margin-top:6px"><button class="pri" data-k="delaFore">Skicka kopia av ${esc(S.objekt.fastighet||'nuvarande objekt')}</button></div></div>` : ''}
-   <p class="mut">Byter du sparas dessutom det nuvarande objektet som en version som kan återställas under Inställningar → Återställ tidigare version.</p>
+   <p class="mut">Byter du ligger det nuvarande objektet kvar i objektlistan och kan öppnas igen. Det sparas också som en version som kan återställas.</p>
    <div class="row">${K.bekr==='objekt'?'<button class="confirm" data-k="bytObjekt">Bekräfta: byt till objektet i filen</button>':'<button '+(samma?'':'class="pri" ')+'data-k="bekrObjekt">Byt till objektet i filen</button>'}<button ${samma?'class="pri" ':''}data-k="behallObjekt">Behåll nuvarande, använd bara kartan</button></div>`;
   p.hidden=false;
 }
 function bytObjekt(){
   const d=K.vantandeObjekt; if(!d) return; K.vantandeObjekt=null; K.bekr=null;
-  const klar=()=>{ S=Object.assign(standard(),d); S.objekt=Object.assign(standard().objekt,S.objekt); sparaNu(); K.valdAvd=null; K.valdYta=null; K.ytor=null;
-    K.el.querySelector('.kpanel').hidden=true; ritaAvdLager(); ritaVerktyg(); zoomaAllt(); rita();
-    ktoast('Objektet '+(S.objekt.fastighet||'')+' är inläst med '+S.avd.length+' avdelningar.'); };
-  if (S.avd.length) bild('Före inläsning av objekt från kartfil').then(klar); else klar();
+  // Det nuvarande objektet läggs i objektlistan (och sparas som version) innan objektet i filen öppnas.
+  Promise.resolve(bytTillObjekt(d, 'Före inläsning av objekt från kartfil')).then(()=>{
+    vy={sida:'karta',avd:null,yta:0,bekr:null}; rita(); K.el.querySelector('.kpanel').hidden=true; zoomaAllt();
+    ktoast('Objektet '+(S.objekt.fastighet||'')+' är inläst med '+S.avd.length+' avdelningar.'); });
 }
+// Anropas av appen när ett annat objekt öppnas.
+function kartaObjektBytt(){ if(!K) return; K.valdAvd=null; K.valdYta=null; K.valdLinje=null; K.ytor=null; K.hist=[]; K.bildTagen=false;
+  if (K.lage!=='normal'){ K.lage='normal'; K.pts=[]; K.red=null; K.ritGrupp.clearLayers(); }
+  if (vy.sida==='karta'){ ritaAvdLager(); ritaVerktyg(); } }
 function avdFranPaket(id){
   const p=K.paket.find(x=>x.id===id); if(!p) return; let nya=0, upd=0, hopp=0;
   bild('Före inläsning av avdelningsgränser');

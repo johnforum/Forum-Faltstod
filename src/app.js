@@ -18,11 +18,17 @@ const standard = () => ({
 function idag(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 let S;
 try { S = JSON.parse(localStorage.getItem(NYCKEL)) || standard(); } catch(e){ S = standard(); }
-S = Object.assign(standard(), S); S.objekt = Object.assign(standard().objekt, S.objekt);
-if (!S.id) S.id = ny();
 // Äldre data: ägoslag som namn + målkod -> BM-kod.
 const GAMLA = {'Skog':null,'Berg':'3','Myr':'2','Skog imp':'3','Åker':'41','Bete':'42','Tomt':'51','Övr mark':'55','Vatten':'6'};
+function normalisera(d){
+  const S = Object.assign(standard(), d); S.objekt = Object.assign(standard().objekt, S.objekt);
+  if (!S.id) S.id = ny(); if (!Array.isArray(S.avd)) S.avd = [];
 S.avd.forEach(a=>{ if (a.agoslag in GAMLA) a.agoslag = a.agoslag==='Skog' ? ({PF:'91',NS:'92',NO:'93'}[a.malkod]||'1') : GAMLA[a.agoslag]; if(a.natur!==undefined && a.hkJust===undefined){ a.hkJust=''; } });
+// SI-trädslag: tomt = automatiskt från provytornas dominerande trädslag. Äldre data hade alltid 'T' förvalt.
+S.avd.forEach(a=>{ if (a.siArtV===undefined){ if (!(a.man && String(a.man.si??'').trim()!=='')) a.siArt=''; a.siArtV=1; } });
+  return S;
+}
+S = normalisera(S);
 let vy = {sida:'start', avd:null, yta:0, bekr:null};
 let sparTimer;
 // ==== LAGRING: sparas dubbelt (localStorage + IndexedDB) och med ögonblicksbilder ====
@@ -53,6 +59,68 @@ function bild(orsak){
   return idb('bilder','readwrite',st=>{ st.add(post); const r=st.getAllKeys(); r.onsuccess=()=>{ const k=r.result; k.slice(0,Math.max(0,k.length-60)).forEach(id=>st.delete(id)); }; return null; }).catch(()=>{});
 }
 const hamtaBilder = () => idb('bilder','readonly',st=>st.getAll()).then(x=>(x||[]).sort((p,q)=>q.t-p.t)).catch(()=>[]);
+// ==== FLERA OBJEKT ====
+// Det objekt man arbetar i ligger i S (som förut). Övriga objekt ligger i ARKIV, sparat dubbelt (localStorage + IndexedDB).
+// Vid byte sparas först det nuvarande objektet i arkivet, så att inget kan försvinna om appen stängs mitt i bytet.
+const ARKIVNYCKEL = NYCKEL + '.arkiv';
+let ARKIV = {};
+try { ARKIV = JSON.parse(localStorage.getItem(ARKIVNYCKEL)) || {}; } catch(e){ ARKIV = {}; }
+function sparaArkiv(){
+  const json = JSON.stringify(ARKIV); let ok=true;
+  try{ localStorage.setItem(ARKIVNYCKEL, json); }catch(e){ ok=false; }
+  return idb('kv','readwrite',st=>st.put(json,'arkiv')).then(()=>true).catch(()=>{ if(!ok) visaStatus(false); return ok; });
+}
+const klon = d => JSON.parse(JSON.stringify(d));
+function allaObjekt(){ return [S, ...Object.values(ARKIV)]; }
+function nyareAn(a, b){ return (a.savedAt||0) > (b.savedAt||0); }
+// Lägger ett objekt i arkivet om det är nyare än det som redan finns där (eller i S).
+function arkivera(d){
+  if (!d || !d.id) return;
+  if (d.id === S.id) { if (nyareAn(d, S)) { S = normalisera(d); } return; }
+  if (!ARKIV[d.id] || nyareAn(d, ARKIV[d.id]) || (d.savedAt||0)===(ARKIV[d.id].savedAt||0)) ARKIV[d.id] = klon(d);
+}
+async function bytTillObjekt(nytt, orsak){
+  if (sparTimer) sparaNu();
+  if (S.avd.length || S.objekt.fastighet) { await bild(orsak||'Före byte av objekt'); ARKIV[S.id] = klon(S); }
+  await sparaArkiv();
+  S = normalisera(nytt); sparaNu();
+  if (ARKIV[S.id]) { delete ARKIV[S.id]; await sparaArkiv(); }
+  vy = {sida:'start', avd:null, yta:0, bekr:null};
+  if (typeof kartaObjektBytt === 'function') kartaObjektBytt();
+  rita();
+}
+function oppnaObjekt(id){ const d = ARKIV[id]; if (!d) return; return bytTillObjekt(klon(d)).then(()=>toast('Objektet '+(S.objekt.fastighet||'utan namn')+' är öppnat.')); }
+function nyttObjekt(){
+  const n = standard(); n.fk = klon(S.fk); n.aktiva = klon(S.aktiva); n.separat = klon(S.separat||n.separat); n.objekt.varderare = S.objekt.varderare||'';
+  return bytTillObjekt(n).then(()=>toast('Nytt objekt skapat. Det förra finns kvar under Byt objekt.'));
+}
+async function taBortObjekt(id){
+  const d = ARKIV[id]; if (!d) return;
+  if ((d.avd||[]).length) await idb('bilder','readwrite',st=>{ st.add({t:Date.now(), orsak:'Före borttagning av objektet '+(d.objekt&&d.objekt.fastighet||''), sammanfattning:sammanfatta(d), data:JSON.stringify(d)}); return null; }).catch(()=>{});
+  delete ARKIV[id]; await sparaArkiv(); toast('Objektet är borttaget. Det kan återställas under Inställningar → Återställ tidigare version.');
+}
+// Säkerhetskopia av alla objekt i en fil.
+function kopiaAlla(){ return {typ:'faltstod-alla-objekt', version:1, skapad:Date.now(), aktivt:S.id, objekt:allaObjekt()}; }
+function kopiaText(){ return JSON.stringify(kopiaAlla(), null, 1); }
+// Läser in en säkerhetskopia (ett objekt eller alla). Ett objekt ersätter bara samma objekt om kopian är nyare. Inget annat tas bort.
+async function lasInKopia(d){
+  const lista = d && d.typ==='faltstod-alla-objekt' && Array.isArray(d.objekt) ? d.objekt : (d && Array.isArray(d.avd) ? [d] : null);
+  if (!lista) throw new Error('fel format');
+  await bild('Före inläsning av säkerhetskopia');
+  let nya=0, uppd=0, aldre=0;
+  for (const o of lista){ if (!o || !Array.isArray(o.avd)) continue; if (!o.id) o.id = ny();
+    const finns = o.id===S.id ? S : ARKIV[o.id];
+    if (!finns) { nya++; ARKIV[o.id] = klon(o); }
+    else if (nyareAn(o, finns)) { uppd++; if (o.id===S.id) { ARKIV['_tmp']=null; delete ARKIV['_tmp']; S = normalisera(o); sparaNu(true); } else ARKIV[o.id] = klon(o); }
+    else aldre++;
+  }
+  await sparaArkiv();
+  // Var appen tom öppnas det objekt som var aktivt i kopian.
+  if (!S.avd.length && !S.objekt.fastighet) { const mal = (lista.length===1 ? lista[0].id : d.aktivt); if (ARKIV[mal]) await bytTillObjekt(klon(ARKIV[mal])); }
+  vy = {sida:'start', avd:null, yta:0, bekr:null}; rita();
+  toast(`Säkerhetskopian är inläst: ${nya} nya, ${uppd} uppdaterade${aldre?`, ${aldre} oförändrade (appen hade nyare data)`:''}.`);
+}
+
 window.addEventListener('pagehide', ()=>{ if(sparTimer) sparaNu(); });
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden' && sparTimer) sparaNu(); });
 let skyddad = null;
@@ -64,6 +132,13 @@ idb('kv','readonly',st=>st.get('state')).then(json=>{
   if ((d.savedAt||0) > (S.savedAt||0)) { S = Object.assign(standard(), d); S.objekt = Object.assign(standard().objekt, S.objekt); rita(); toast('Data återlästes från reservlagringen.'); }
   else if ((d.savedAt||0) < (S.savedAt||0)) sparaNu();
 }).catch(()=>{}).finally(()=>{ bild('Appen öppnades'); });
+idb('kv','readonly',st=>st.get('arkiv')).then(json=>{
+  const d = json ? JSON.parse(json) : {}; let andrat = false;
+  for (const [id,o] of Object.entries(d)) if (id!==S.id && (!ARKIV[id] || nyareAn(o, ARKIV[id]))) { ARKIV[id]=o; andrat=true; }
+  if (ARKIV[S.id]) { if (nyareAn(ARKIV[S.id], S)) { S = normalisera(ARKIV[S.id]); sparaNu(true); } delete ARKIV[S.id]; andrat=true; }
+  if (andrat || Object.keys(ARKIV).length) sparaArkiv();
+  if (vy.sida==='start' || vy.sida==='objekt') rita();
+}).catch(()=>{});
 
 // ==== PLATTFORM ====
 const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
@@ -99,8 +174,26 @@ function res(a){ const r = beraknaAvd(a, S.fk); const m=a.man||{}; r.siYtor = r.
   if (tal(m.volym)!=='') r.volym=tal(m.volym); if (tal(m.alder)!=='') r.alder=tal(m.alder); if (tal(m.si)!=='') r.si=tal(m.si);
   if (ARTER.some(x=>tal((m.andel||{})[x])!=='')) ARTER.forEach(x=>{ const v=tal(m.andel[x]); r.andel[x]= v===''||v===0 ? null : v; });
   ARTER.forEach(x=>{ const v=tal((m.dgv||{})[x]); if(v!=='') r.diam[x]=v; });
-  r.tot = (r.volym!=null && tal(a.areal)!=='') ? r.volym*tal(a.areal) : null; r.andel100 = heltal100(r.andel); return r; }
-const siText = (a,r) => r.si==null ? '' : (a.siArt||'') + Math.round(r.si);
+  r.tot = (r.volym!=null && tal(a.areal)!=='') ? r.volym*tal(a.areal) : null; r.andel100 = heltal100(r.andel);
+  r.siArtAuto = dominantArt(a, r); r.siArtEff = a.siArt || r.siArtAuto || 'T';
+  if (r.si==null && arSkog(a)) { // Inget SI inskrivet: föreslå automatiskt från provytorna.
+    const art = SI_FRAN_BM[r.siArtEff], ya = SI_YTART[art]||art;
+    const hojder = a.ytor.map(y=>tal((y.h||{})[ya])).filter(v=>v!==''&&v>0);
+    if (art && art!=='bjork' && hojder.length && r.alder!=null) {
+      const f = siBerakna(art, Math.max(...hojder), Math.round(r.alder), S.siRegion||'S');
+      if (f) { r.si=f.si; r.siAuto=true; r.siArtEff=f.kod; }
+    }
+  }
+  return r; }
+// Dominerande trädslag på provytorna: störst volym, annars störst grundyta.
+function dominantArt(a, r){
+  let best='', v=0; for (const x of ARTER){ const w=r.andel[x]||0; if (w>v){ v=w; best=x; } }
+  if (best) return best;
+  const ga={}; for (const y of a.ytor) for (const x of ARTER){ const g=tal((y.ga||{})[x]); if(g!=='') ga[x]=(ga[x]||0)+g; }
+  for (const x of ARTER) if ((ga[x]||0)>v){ v=ga[x]; best=x; }
+  return best;
+}
+const siText = (a,r) => r.si==null ? '' : (r.siArtEff||a.siArt||'') + Math.round(r.si);
 const arterMedData = r => BM_ORDNING.filter(x=>r.andel[x]>0);
 
 // Mjuka kontroller, samma gränser som Excel-mallens datavalidering.
@@ -118,14 +211,15 @@ let ritaNyckel='';
 function rita(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.go===vy.sida || (vy.sida==='avd'&&b.dataset.go==='start')));
   $('#titel').textContent = S.objekt.fastighet || 'Fältstöd';
-  $('#undertitel').textContent = vy.sida==='avd' && getAvd() ? 'Avdelning '+(getAvd().nr||'?') : vy.sida==='hjalp' ? 'Instruktion' : vy.sida==='karta' ? 'Karta' : 'Skoglig inventering';
-  $('#tillbaka').hidden = vy.sida!=='avd' && vy.sida!=='hjalp';
+  $('#undertitel').textContent = vy.sida==='avd' && getAvd() ? 'Avdelning '+(getAvd().nr||'?') : vy.sida==='hjalp' ? 'Instruktion' : vy.sida==='objekt' ? 'Objekt' : vy.sida==='karta' ? 'Karta' : 'Skoglig inventering';
+  $('#tillbaka').hidden = vy.sida!=='avd' && vy.sida!=='hjalp' && vy.sida!=='objekt';
   const m = $('main');
   if (vy.sida==='start') m.innerHTML = vStart();
   else if (vy.sida==='avd' && getAvd()) { m.innerHTML = vAvd(); uppdAvd(); }
   else if (vy.sida==='res') m.innerHTML = vRes();
   else if (vy.sida==='inst') { m.innerHTML = vInst(); ritaBilder(); }
   else if (vy.sida==='hjalp') m.innerHTML = vHjalp();
+  else if (vy.sida==='objekt') m.innerHTML = vObjekt();
   else if (vy.sida==='karta' && typeof kartaVisa==='function') kartaVisa(m);
   else { vy.sida='start'; return rita(); }
   document.body.classList.toggle('kartlage', vy.sida==='karta');
@@ -141,14 +235,14 @@ function vStart(){
     const meta = [a.areal!==''&&a.areal!=null? fmt(tal(a.areal),2)+' ha':'', a.agoslag!=='1'?agNamn(a.agoslag):'', a.hkl||'', siText(a,r), arSkog(a)? a.ytor.length+' ytor':''].filter(Boolean).join(' · ');
     return `<button class="item" data-avd="${esc(a.id)}"><span class="nr">${esc(a.nr||'?')}</span><span class="meta">${esc(meta)}${r.saknas?'<span class="flag">Data saknas</span>':''}</span><span class="vol">${arSkog(a)&&r.volym!=null?fmt(r.volym)+' <small>m³sk/ha</small>':''}</span></button>`;
   }).join('');
-  return `${installRuta()}<section class="card"><h2>Objekt</h2><div class="grid">
+  return `${installRuta()}<section class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Objekt</h2><button data-go="objekt">Byt objekt${Object.keys(ARKIV).length?' ('+(Object.keys(ARKIV).length+1)+')':''}</button></div><div class="grid">
     <div class="wide"><label for="o-fastighet">Fastighet</label><input id="o-fastighet" data-o="fastighet" value="${esc(o.fastighet)}" placeholder="t.ex. Ekbacken 1:2"></div>
     <div><label for="o-lan">Län</label><select id="o-lan" data-olan>${lanOpt(o)}</select></div>
     <div><label for="o-kommun">Kommun</label><select id="o-kommun" data-o="kommun">${kommunOpt(o)}</select></div>
     <div><label for="o-varderare">Värderare</label><input id="o-varderare" data-o="varderare" value="${esc(o.varderare)}"></div>
     <div><label for="o-faltarbete">Fältarbete</label><input id="o-faltarbete" type="date" data-o="faltarbete" value="${esc(o.faltarbete)}"></div>
   </div></section>
-  ${S.avd.length && (S.savedAt||0) > (S.senastKopia||0) ? `<section class="msgs" style="margin-bottom:12px"><p><b>Ändringar sedan senaste säkerhetskopia</b>${S.senastKopia?' ('+esc(new Date(S.senastKopia).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'}))+')':' (ingen kopia gjord)'}. Skicka en kopia från enheten så snart du har täckning.</p><div class="row" style="margin-top:6px">${OD_PA && od.behoverInlogg?'<button class="pri" data-act="odLogin">Logga in till OneDrive</button>':''}${OD_PA && !od.behoverInlogg?'<span class="mut">OneDrive: '+esc(od.text)+'</span>':''}<button ${OD_PA?'':'class="pri"'} data-act="dela">Dela kopia</button><button data-act="backup">Ladda ner kopia</button></div></section>`:''}
+  ${allaObjekt().some(o=>(o.avd||[]).length && (o.savedAt||0) > (o.senastKopia||0)) ? `<section class="msgs" style="margin-bottom:12px"><p><b>Ändringar sedan senaste säkerhetskopia</b>${S.senastKopia?' ('+esc(new Date(S.senastKopia).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'}))+')':' (ingen kopia gjord)'}. Skicka en kopia från enheten så snart du har täckning.</p><div class="row" style="margin-top:6px">${OD_PA && od.behoverInlogg?'<button class="pri" data-act="odLogin">Logga in till OneDrive</button>':''}${OD_PA && !od.behoverInlogg?'<span class="mut">OneDrive: '+esc(od.text)+'</span>':''}<button ${OD_PA?'':'class="pri"'} data-act="dela">Dela kopia</button><button data-act="backup">Ladda ner kopia</button></div></section>`:''}
   <section><div class="row" style="justify-content:space-between;margin:4px 0 8px"><h2 style="margin:0">Avdelningar (${S.avd.length})</h2><button class="pri" data-act="nyAvd">+ Ny avdelning</button></div>
   <div class="list">${rader || '<p class="mut">Inga avdelningar ännu. Lägg till den första med knappen ovan. Första gången? <button class="lank" data-go="hjalp">Läs instruktionen</button>.</p>'}</div></section>`;
 }
@@ -221,7 +315,7 @@ function uppdAvd(){
   box.innerHTML = `<h2>4. Beståndet</h2><div class="big"><div><span class="v">${fmt(r.volym)}</span> <span class="u">m³sk/ha</span></div><div><span class="v" style="font-size:28px">${fmt(r.tot)}</span> <span class="u">m³sk totalt</span></div></div>
    <div class="bar" role="img" aria-label="Trädslagsfördelning">${arts.map(x=>`<span style="width:${r.andel[x]}%;background:var(--${x})"></span>`).join('')}</div>
    <div class="legend">${arts.map(x=>`<span><i style="background:var(--${x})"></i>${esc(ARTNAMN[x])} ${r.andel100[x]}%</span>`).join('') || '<span class="mut">Ingen volym ännu</span>'}</div>
-   <div class="kv"><div>SI<b>${esc(siText(a,r))||'–'}</b></div><div>Ålder<b>${fmt(r.alder)}</b></div><div>Ytor med volym<b>${r.ytorMedVolym} av ${a.ytor.length}</b></div></div>
+   <div class="kv"><div>SI<b>${esc(siText(a,r))||'–'}${r.siAuto?' <small style="font-weight:400">(förslag)</small>':''}</b></div><div>Ålder<b>${fmt(r.alder)}</b></div><div>Ytor med volym<b>${r.ytorMedVolym} av ${a.ytor.length}</b></div></div>
    ${arts.length?`<div class="scroll" style="margin-top:10px"><table><thead><tr><th>Trädslag</th><th>Andel %</th><th>Dgv cm</th><th>Medelhöjd m</th></tr></thead><tbody>${arts.map(x=>`<tr><td>${esc(ARTNAMN[x])}</td><td>${r.andel100[x]}</td><td>${fmt(r.diam[x])}</td><td>${fmt(r.hojd[x],1)}</td></tr>`).join('')}</tbody></table></div>`:''}
    ${r.saknas?`<div class="msgs"><p>Data saknas: någon yta har grundyta men saknar höjd eller diameter (markerad i orange).</p></div>`:''}`;
   // markera ytor med saknade data
@@ -279,11 +373,25 @@ function vInst(){
    <div class="row"><button class="pri" data-act="dela">Dela kopia (e-post, OneDrive…)</button><button data-act="backup">Ladda ner kopia</button><label class="row" style="margin:0"><span style="display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1.5px solid var(--line);border-radius:8px;color:var(--ink);font-size:16px;cursor:pointer">Läs in säkerhetskopia</span><input type="file" accept=".json,application/json" data-act-file="import" hidden></label></div></section>
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><div id="bilder" class="mut">Läser…</div></section>
-   <section class="card"><h2>Nytt objekt</h2><p class="mut" style="margin-top:-4px">Raderar alla avdelningar och ytor i appen. Spara en säkerhetskopia först.</p>${bekrKnapp('rensa','Rensa allt')}</section>
-   <p class="mut">Fältstöd v16 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
+   <p class="mut">Fältstöd v19 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
+
+// ==== OBJEKTLISTA ====
+function vObjekt(){
+  const tid = t => t ? new Date(t).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'}) : '–';
+  const rad = (o, aktiv) => `<div class="item" style="display:block;cursor:default"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px">
+     <div style="min-width:0"><b>${esc(o.objekt.fastighet||'Utan namn')}</b>${aktiv?' <span class="flag" style="background:var(--g);color:#fff">Öppet nu</span>':''}<br>
+     <span class="mut" style="font-size:14px">${esc([o.objekt.kommun, sammanfatta(o)].filter(Boolean).join(' · '))}<br>Senast ändrat ${esc(tid(o.savedAt))}${(o.avd||[]).length && (o.savedAt||0)>(o.senastKopia||0)?' · <b>ej kopierat</b>':''}</span></div>
+     ${aktiv?'':`<div class="row" style="gap:6px;flex-wrap:nowrap"><button class="pri" data-act="oppnaObjekt" data-id="${esc(o.id)}">Öppna</button>${vy.bekr==='taBortObjekt:'+o.id?`<button class="confirm" data-act="taBortObjekt" data-id="${esc(o.id)}">Bekräfta</button>`:`<button class="danger" data-act="taBortObjekt" data-id="${esc(o.id)}" aria-label="Ta bort">Ta bort</button>`}</div>`}</div></div>`;
+  const ovriga = Object.values(ARKIV).sort((p,q)=>(q.savedAt||0)-(p.savedAt||0));
+  return `<section class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Objekt i appen (${ovriga.length+1})</h2><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button></div>
+   <p class="mut">Tryck <b>Öppna</b> för att arbeta i ett annat objekt. Det du gjort i det öppna objektet sparas först, och du kan hoppa tillbaka när som helst.</p></section>
+   <div class="list">${rad(S,true)}${ovriga.map(o=>rad(o,false)).join('')}</div>
+   <p class="mut" style="margin-top:12px">Dela kopia skickar alla objekt i en fil. Ett borttaget objekt kan återställas under Inställningar → Återställ tidigare version.</p>`;
+}
 
 // ==== LÄN OCH KOMMUN ====
 const ALLA_KOMMUNER = LAN.flatMap(l=>l[2].map(k=>[k,l])).sort((x,y)=>x[0].localeCompare(y[0],'sv'));
@@ -309,9 +417,11 @@ function vHjalp(){
    <p><b>Android:</b> Öppna länken i Chrome. Tryck på menyn (tre prickar) och välj <b>Installera app</b> eller <b>Lägg till på startskärmen</b>.</p>
    <p><b>Dator:</b> Öppna länken i Chrome eller Edge och klicka på installera-ikonen i adressfältet.</p>
    <p class="mut">Varför? I Safari kan iPhone radera sparad data från webbsidor efter 7 dagar utan besök. Appen på hemskärmen är skyddad. Data i Safari och i hemskärmsappen är dessutom helt skilda åt, så använd bara hemskärmsappen. Öppna den en gång med täckning, sedan fungerar den utan nät.</p>`, true)}
-  ${st('2. Starta ett nytt objekt',`
-   <ol><li>Under <b>Avdelningar</b>: skriv fastighet, välj <b>län</b> och sedan <b>kommun</b> i listorna, och fyll i värderare och datum.</li>
-   <li>Har du ett gammalt objekt i appen? Skicka först en kopia (se punkt 6) och tryck sedan <b>Rensa allt</b> under Inställningar.</li>
+  ${st('2. Objekt: starta nytt och byt mellan flera',`
+   <ol><li>Tryck <b>Byt objekt</b> på startsidan och sedan <b>+ Nytt objekt</b>. Objektet du arbetade i sparas och finns kvar i listan.</li>
+   <li>Skriv fastighet, välj <b>län</b> och sedan <b>kommun</b> i listorna, och fyll i värderare och datum.</li>
+   <li>Du kan ha flera objekt i gång samtidigt. Under <b>Byt objekt</b> trycker du <b>Öppna</b> på det objekt du vill arbeta i. Allt du gjort i det öppna objektet sparas först.</li>
+   <li>När ett objekt är klart och kopierat kan du ta bort det i listan (två tryck). Det går att återställa under Inställningar → Återställ tidigare version.</li>
    <li>Under <b>Inställningar</b>: välj formklass per trädslag, vilka trädslag som ska synas i formuläret och vilka som redovisas separat i BM. Ek och bok bör ofta redovisas separat.</li></ol>`)}
   ${st('3. Lägg upp avdelningar',`
    <ol><li>Tryck <b>+ Ny avdelning</b>. Fyll i avdelningsnummer, areal och ägoslag.</li>
@@ -325,12 +435,13 @@ function vHjalp(){
    <li>Sammanställningen (volym/ha, trädslagsandelar, Dgv, medelhöjd) räknas om direkt och visas under <b>4. Beståndet</b>. Knapparna <b>1 Avd · 2 Ytor · 3 SI · 4 Bestånd</b> högst upp tar dig direkt dit. <b>Data saknas</b> betyder att en yta har grundyta men saknar höjd eller diameter.</li>
    <li>Ungskog eller okulär skattning: öppna <b>Ange beståndsdata manuellt</b>. Det du skriver där ersätter de beräknade värdena.</li></ol>`)}
   ${st('5. Få förslag på ståndortsindex (SI)',`
-   <ol><li>Rutan <b>3. Ståndortsindex</b> ligger under provytorna i avdelningen.</li>
-   <li>Välj trädslag. Fyll i <b>övre höjd</b> (medelhöjden för de grövsta träden) och ålder. Tomma fält fylls med ytornas högsta höjd och avdelningens ålder.</li>
-   <li>Tall, gran, ek och bok anges med <b>total ålder</b> och ger SI vid 100 år. Björk anges med <b>brösthöjdsålder</b> (årsringar i brösthöjd) och ger SI vid 50 år. Asp och al ger SI vid 50 år.</li>
-   <li>Tryck <b>Använd</b> för att föra över förslaget till fältet <b>Avdelningens SI</b>. Lägger du till fler ytor räknas förslaget om, och du kan trycka Använd igen eller skriva in ett eget värde. Töm fältet för att använda medel av ytornas SI.</li></ol>`)}
+   <ol><li><b>SI föreslås automatiskt.</b> Appen tar provytornas dominerande trädslag (störst volym), den högsta ythöjden för trädslaget och avdelningens ålder. Förslaget visas med "(förslag)" under 4. Beståndet och följer med till BM. Det räknas om när du lägger till fler ytor.</li>
+   <li>Vill du använda ett annat trädslag väljer du det under <b>SI-trädslag</b> i rutan <b>3. Ståndortsindex</b>. Välj <b>Auto</b> för att gå tillbaka till det automatiska valet.</li>
+   <li>Har du mätt <b>övre höjd</b> (medelhöjden för de grövsta träden) eller ålder närmare kan du fylla i dem under Förslag från övre höjd och ålder och trycka <b>Använd</b>.</li>
+   <li>Tall, gran, ek och bok anges med <b>total ålder</b> och ger SI vid 100 år. Björk anges med <b>brösthöjdsålder</b> (årsringar i brösthöjd) och ger SI vid 50 år, så för björk måste du fylla i åldern själv. Asp och al ger SI vid 50 år.</li>
+   <li>Ett eget värde i <b>Avdelningens SI</b> går alltid före förslaget. Töm fältet för att få förslaget igen.</li></ol>`)}
   ${st('6. Skicka säkerhetskopia (varje dag)',`
-   <p>Allt sparas automatiskt i enheten, men om telefonen tappas bort finns datan bara där. <b>Skicka därför en kopia minst en gång per dag</b> när du har täckning.</p>
+   <p>Allt sparas automatiskt i enheten, men om telefonen tappas bort finns datan bara där. <b>Skicka därför en kopia minst en gång per dag</b> när du har täckning. Kopian innehåller alla objekt i appen.</p>
    <ol><li>Tryck <b>Dela kopia</b> (gul ruta på startsidan, eller under Inställningar).</li>
    <li>Välj e-post till dig själv, eller <b>Spara i Filer</b> → OneDrive.</li></ol>
    <p>Den gula rutan visas så länge det finns ändringar som inte har kopierats.</p>
@@ -353,11 +464,10 @@ function vHjalp(){
 // Trädslag i förslaget: T/G med Hägglund (standard) eller SLU 2013; övriga med SLU 2013 (Johansson m.fl., Fakta Skog 14/2013).
 const SI_ARTER = [['T','Tall'],['G','Gran'],['bjork','Björk'],['asp','Asp'],['klibbal','Klibbal'],['graal','Gråal'],['ek','Ek'],['bok','Bok'],['contorta','Contorta'],['hybridasp','Hybridasp'],['poppel','Poppel']];
 const SI_YTART = {T:'T',G:'G',bjork:'B',asp:'L',klibbal:'L',graal:'L',ek:'E',bok:'F',contorta:'C',hybridasp:'L',poppel:'L'};
-const SI_FRAN_BM = {T:'T',G:'G',B:'bjork',E:'ek',F:'bok',C:'contorta'};
+const SI_FRAN_BM = {T:'T',G:'G',B:'bjork',L:'asp',E:'ek',F:'bok',C:'contorta'};
 function siIndata(a){
   const si = a.siInd || {}, r = res(a);
-  let art = si.art || SI_FRAN_BM[a.siArt];
-  if (!art) art = (r.andel.G||0) > (r.andel.T||0) ? 'G' : 'T';
+  let art = si.art || SI_FRAN_BM[a.siArt || r.siArtAuto] || 'T';
   const ya = SI_YTART[art] || art, bh = art==='bjork';
   const hojder = a.ytor.map(y=>tal((y.h||{})[ya])).filter(v=>v!==''&&v>0);
   return {art, bh, h: si.h??'', hFor: hojder.length ? Math.max(...hojder) : '', alder: si.alder??'', alderFor: (!bh && r.alder!=null) ? Math.round(r.alder) : ''};
@@ -366,7 +476,7 @@ function vSiForslag(a){
   const d = siIndata(a), reg = S.siRegion||'S';
   const m=a.man||{}, r0=res(a);
   return `<section class="card" id="steg-si"><h2>3. Ståndortsindex (SI)</h2>
-   <div class="grid"><div><label for="a-siArt">SI-trädslag</label><select id="a-siArt" data-a="siArt">${['T','G','B','L','C','E','F'].map(x=>`<option ${x===a.siArt?'selected':''}>${x}</option>`).join('')}</select></div>
+   <div class="grid"><div><label for="a-siArt">SI-trädslag</label><select id="a-siArt" data-a="siArt" data-rerender><option value="" ${!a.siArt?'selected':''}>Auto${r0.siArtAuto?' ('+r0.siArtAuto+')':''}</option>${['T','G','B','L','C','E','F'].map(x=>`<option ${x===a.siArt?'selected':''}>${x}</option>`).join('')}</select></div>
    <div><label for="m-si">Avdelningens SI (m)</label><input id="m-si" data-m="si" value="${esc(m.si??'')}" inputmode="decimal" placeholder="${esc(r0.siYtor!=null?fmt(r0.siYtor):'')}"></div></div>
    <p class="mut" id="si-kalla" style="margin:6px 0 12px"></p>
    <h3 style="margin:8px 0 4px">Förslag från övre höjd och ålder</h3>
@@ -390,14 +500,17 @@ function uppdSi(){
   const d=siIndata(a), h = d.h!==''?d.h:d.hFor, al = d.alder!==''?d.alder:d.alderFor;
   const rr0=res(a), msi=tal((a.man||{}).si), kalla=document.getElementById('si-kalla'), msiEl=document.getElementById('m-si');
   if (msiEl){ msiEl.placeholder = rr0.siYtor!=null ? fmt(rr0.siYtor) : ''; }
-  if (kalla) kalla.textContent = msi!=='' ? `SI ${a.siArt||''}${fmt(msi)} används. Du kan ändra värdet när som helst${rr0.siYtor!=null?', eller tömma fältet för att använda medel av ytornas SI ('+fmt(rr0.siYtor)+')':''}.`
-    : rr0.siYtor!=null ? `Medel av SI på ytorna (${fmt(rr0.siYtor)}) används. Skriv in ett värde eller använd förslaget nedan för att ändra.` : 'Inget SI ännu. Skriv in ett värde eller använd förslaget nedan.';
+  const eff=rr0.siArtEff||'', artNamn={T:'tall',G:'gran',B:'björk',L:'löv',C:'contorta',E:'ek',F:'bok'};
+  if (kalla) kalla.textContent = msi!=='' ? `SI ${eff}${fmt(msi)} är inskrivet och används. Du kan ändra värdet när som helst${rr0.siYtor!=null?', eller tömma fältet för att använda medel av ytornas SI ('+fmt(rr0.siYtor)+')':', eller tömma fältet för att få automatiskt förslag'}.`
+    : rr0.siYtor!=null ? `Medel av SI på ytorna (${eff}${fmt(rr0.siYtor)}) används. Skriv in ett värde för att ändra.`
+    : rr0.siAuto ? `${eff}${Math.round(rr0.si)} föreslås automatiskt från ytornas ${artNamn[a.siArt||rr0.siArtAuto]||''}${a.siArt?' (valt SI-trädslag)':''} och används, även i BM-exporten. Skriv in ett eget värde eller byt SI-trädslag för att ändra.`
+    : (rr0.siArtEff==='B' ? 'Björk behöver brösthöjdsålder. Fyll i den i förslaget nedan och tryck Använd.' : 'Inget SI ännu. Fyll i höjd och ålder på ytorna, så föreslås SI automatiskt.');
   const ph=document.getElementById('si-h'), pa=document.getElementById('si-alder'), lb=document.getElementById('si-alder-lbl'), rr=document.getElementById('si-reg-ruta');
   if(ph) ph.placeholder=d.hFor; if(pa) pa.placeholder=d.alderFor; if(lb) lb.textContent = d.bh?'Brösthöjdsålder (år)':'Total ålder (år)';
   if(rr) rr.style.display = (d.art==='T'||d.art==='G') ? '' : 'none';
   const r = (h!==''&&al!=='') ? siBerakna(d.art, h, al, S.siRegion||'S') : null;
   if (!r) { ut.innerHTML = `<p class="mut">Ange övre höjd (minst 2 m) och ${d.bh?'brösthöjdsålder, dvs. årsringar i brösthöjd,':'total ålder'} (minst 8 år).</p>`; return; }
-  const si = Math.round(r.si), kod = r.kod + si, nuv = msi!=='' ? Math.round(msi) : (rr0.siYtor!=null?Math.round(rr0.siYtor):null), sammaSom = nuv===si && (a.siArt||'')===r.kod, namn = (SI_ARTER.find(x=>x[0]===d.art)||[])[1]||'';
+  const si = Math.round(r.si), kod = r.kod + si, nuv = msi!=='' ? Math.round(msi) : rr0.si!=null ? Math.round(rr0.si) : null, sammaSom = nuv===si && eff===r.kod, namn = (SI_ARTER.find(x=>x[0]===d.art)||[])[1]||'';
   const varn = [];
   if (al>120 || al<15) varn.push('Kurvorna är osäkra vid ålder under 15 eller över 120 år.');
   if (d.art==='bjork' && al<20) varn.push('Björkkurvan är osäker i mycket unga bestånd.');
@@ -405,7 +518,7 @@ function uppdSi(){
   else if (r.ref===50) varn.push(`SI anges som höjd vid 50 år (H50), som i Skogskunskaps kalkylator.`);
   if (r.kod==='L') varn.push(`BM-win har ingen egen kod för ${namn.toLowerCase()}, så det redovisas som L (övrigt löv).`);
   ut.innerHTML = `<div class="big"><div><span class="v">${esc(kod)}</span> <span class="u">förslag (${fmt(r.si,1)} m vid ${r.ref} år, ${esc(fmt(h,1))} m vid ${esc(String(al))} år, ${r.kalla})</span></div></div>${varn.map(v=>`<p class="mut">${esc(v)}</p>`).join('')}
-    <div class="row" style="margin-top:8px">${sammaSom?`<span class="mut">✓ ${esc(kod)} används redan.</span>`:`<button class="pri" data-act="siAnvand" data-sival="${si}" data-siart="${r.kod}">Använd ${esc(kod)}${nuv!=null?' (ersätter '+esc((a.siArt||'')+nuv)+')':''}</button>`}</div>`;
+    <div class="row" style="margin-top:8px">${sammaSom?`<span class="mut">✓ ${esc(kod)} används${msi===''&&rr0.siAuto?' automatiskt':''}.</span>`:`<button class="pri" data-act="siAnvand" data-sival="${si}" data-siart="${r.kod}">Använd ${esc(kod)}${nuv!=null?' (ersätter '+esc(eff+nuv)+')':''}</button>`}</div>`;
 }
 
 // ==== EXPORT ====
@@ -483,13 +596,13 @@ async function oppnaPdf(){
   setTimeout(()=>URL.revokeObjectURL(url), 60000);
 }
 
-function kopiaKlar(){ S.senastKopia = Math.max(Date.now(), S.savedAt||0); sparaNu(true); if(vy.sida!=='avd') rita(); }
+function kopiaKlar(){ const t=Date.now(); S.senastKopia = Math.max(t, S.savedAt||0); Object.values(ARKIV).forEach(o=>{ o.senastKopia=Math.max(t, o.savedAt||0); }); sparaArkiv(); sparaNu(true); if(vy.sida!=='avd') rita(); }
 function delaKopia(){
   sparaNu();
-  const namn = filnamn('sakerhetskopia','json'), fil = new File([JSON.stringify(S,null,1)], namn, {type:'application/json'});
+  const namn = filnamn('sakerhetskopia','json'), fil = new File([kopiaText()], namn, {type:'application/json'});
   if (navigator.canShare && navigator.canShare({files:[fil]})) {
-    navigator.share({files:[fil], title:'Fältstöd säkerhetskopia', text:(S.objekt.fastighet||'')+' '+sammanfatta(S)}).then(kopiaKlar).catch(e=>{ if(e && e.name!=='AbortError') toast('Delningen misslyckades – använd Ladda ner kopia.'); });
-  } else { ladda(namn, JSON.stringify(S,null,1), 'json').then(ok=>{ if(ok){ kopiaKlar(); toast('Delning stöds inte här – kopian laddades ner i stället.'); } }); }
+    navigator.share({files:[fil], title:'Fältstöd säkerhetskopia', text:allaObjekt().map(o=>(o.objekt.fastighet||'Utan namn')+' ('+sammanfatta(o)+')').join(', ')}).then(kopiaKlar).catch(e=>{ if(e && e.name!=='AbortError') toast('Delningen misslyckades – använd Ladda ner kopia.'); });
+  } else { ladda(namn, kopiaText(), 'json').then(ok=>{ if(ok){ kopiaKlar(); toast('Delning stöds inte här – kopian laddades ner i stället.'); } }); }
 }
 function ritaBilder(){
   const el=document.getElementById('bilder'); if(!el) return;
@@ -574,7 +687,7 @@ document.addEventListener('input', e=>{
     if (t.dataset.o==='kommun' && t.value && !lanFor(S.objekt)){ const m=ALLA_KOMMUNER.find(x=>x[0]===t.value); if(m){ sattLan(m[1]); const ls=document.getElementById('o-lan'); if(ls) ls.innerHTML=lanOpt(S.objekt); const ks=document.getElementById('o-kommun'); if(ks) ks.innerHTML=kommunOpt(S.objekt); } }
     if (t.dataset.o==='bmNr'){ const el=document.getElementById('bmNr-tolk'); if(el) el.textContent=korningText(t.value); }
     if (t.dataset.o==='lanKod'){ const l=lanFor(S.objekt); if(l) S.objekt.lan=l[1]; } }
-  else if (t.dataset.a && a){ a[t.dataset.a]=t.value; if(t.dataset.a==='nr') $('#undertitel').textContent='Avdelning '+(t.value||'?'); if(t.dataset.rerender!==undefined){ spara(); return rita(); } uppdAvd(); }
+  else if (t.dataset.a && a){ a[t.dataset.a]=t.value; if(t.dataset.a==='siArt' && a.siInd) a.siInd.art=''; if(t.dataset.a==='nr') $('#undertitel').textContent='Avdelning '+(t.value||'?'); if(t.dataset.rerender!==undefined){ spara(); return rita(); } uppdAvd(); }
   else if (t.dataset.y && a){ const y=a.ytor[vy.yta]; if(t.dataset.art){ y[t.dataset.y]=y[t.dataset.y]||{}; y[t.dataset.y][t.dataset.art]=t.value.trim(); } else y[t.dataset.y]=t.value; uppdAvd(); }
   else if (t.dataset.si && a){ a.siInd=a.siInd||{};
     if (t.dataset.si==='art' && ((a.siInd.art||'')==='bjork') !== (t.value==='bjork')){ a.siInd.alder=''; a.siInd.h=''; const e1=document.getElementById('si-alder'), e2=document.getElementById('si-h'); if(e1) e1.value=''; if(e2) e2.value=''; }
@@ -590,7 +703,7 @@ document.addEventListener('input', e=>{
 document.addEventListener('change', e=>{
   const t=e.target;
   if (t.dataset.actFile==='import' && t.files[0]){
-    t.files[0].text().then(txt=>{ const d=JSON.parse(txt); if(!d||!Array.isArray(d.avd)) throw 0; bild('Före inläsning av säkerhetskopia'); S=Object.assign(standard(),d); spara(); vy={sida:'start',avd:null,yta:0,bekr:null}; rita(); toast('Säkerhetskopian är inläst.'); })
+    t.files[0].text().then(txt=>lasInKopia(JSON.parse(txt)))
       .catch(()=>toast('Filen kunde inte läsas som säkerhetskopia.'));
   }
 });
@@ -598,7 +711,7 @@ document.addEventListener('click', e=>{
   const b=e.target.closest('button'); if(!b) return;
   if (b.dataset.hopp){ const m=document.getElementById(b.dataset.hopp); if(m){ const y=m.getBoundingClientRect().top+window.scrollY-60; window.scrollTo({top:y,behavior:'smooth'}); } return; }
   if (b.dataset.bekr){ vy.bekr=b.dataset.bekr; return rita(); }
-  if (b.dataset.bild){ hamtaBilder().then(l=>{ const x=l.find(y=>String(y.id)===b.dataset.bild); if(!x) return; bild('Före återställning').then(()=>{ S=Object.assign(standard(),JSON.parse(x.data)); S.objekt=Object.assign(standard().objekt,S.objekt); sparaNu(); vy={sida:'start',avd:null,yta:0,bekr:null}; rita(); toast('Versionen från '+new Date(x.t).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'})+' är återställd.'); }); }); return; }
+  if (b.dataset.bild){ hamtaBilder().then(l=>{ const x=l.find(y=>String(y.id)===b.dataset.bild); if(!x) return; bild('Före återställning').then(()=>{ const dd=JSON.parse(x.data); dd.savedAt=Date.now(); if (dd.id && dd.id!==S.id) { if (ARKIV[dd.id]) delete ARKIV[dd.id]; return bytTillObjekt(dd,'Före återställning'); } S=normalisera(dd); sparaNu(); vy={sida:'start',avd:null,yta:0,bekr:null}; rita(); toast('Versionen från '+new Date(x.t).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'})+' är återställd.'); }); }); return; }
   if (b.dataset.go){ vy.sida=b.dataset.go; vy.bekr=null; return rita(); }
   if (b.dataset.avd){ vy={sida:'avd',avd:b.dataset.avd,yta:0,bekr:null}; return rita(); }
   if (b.dataset.yta!==undefined){ vy.yta=+b.dataset.yta; vy.bekr=null; return rita(); }
@@ -607,14 +720,19 @@ document.addEventListener('click', e=>{
   switch(act){
     case 'tillbaka': vy.sida='start'; break;
     case 'nyAvd': { const nr = String(S.avd.reduce((m,x)=>Math.max(m,parseInt(x.nr)||0),0)+1);
-      const n={id:ny(),nr,areal:'',agoslag:'1',hkl:'',siArt:'T',terrang:'3',hkJust:'',ungskog:'',tidpAvv:'',anmKoder:'',atgard:'',anm:'',man:{andel:{},dgv:{}},ytor:[tomYta()]};
+      const n={id:ny(),nr,areal:'',agoslag:'1',hkl:'',siArt:'',siArtV:1,terrang:'3',hkJust:'',ungskog:'',tidpAvv:'',anmKoder:'',atgard:'',anm:'',man:{andel:{},dgv:{}},ytor:[tomYta()]};
       S.avd.push(n); vy={sida:'avd',avd:n.id,yta:0,bekr:null}; break; }
     case 'nyYta': a.ytor.push(tomYta()); vy.yta=a.ytor.length-1; break;
     case 'nastaYta': if(vy.yta===a.ytor.length-1) a.ytor.push(tomYta()); vy.yta++; break;
     case 'forraYta': vy.yta=Math.max(0,vy.yta-1); break;
     case 'taBortYta': if(tidigare==='taBortYta'){ bild('Före borttagning av yta'); a.ytor.splice(vy.yta,1); vy.yta=Math.max(0,vy.yta-1); toast('Ytan är borttagen.'); } break;
     case 'taBortAvd': if(tidigare==='taBortAvd'){ bild('Före borttagning av avd '+(a.nr||'')); S.avd=S.avd.filter(x=>x!==a); vy={sida:'start',avd:null,yta:0,bekr:null}; toast('Avdelningen är borttagen.'); } break;
-    case 'rensa': if(tidigare==='rensa'){ bild('Före Rensa allt'); const fk=S.fk, ak=S.aktiva; S=standard(); S.fk=fk; S.aktiva=ak; vy={sida:'start',avd:null,yta:0,bekr:null}; toast('Allt är rensat.'); } break;
+    case 'rensa': if(tidigare==='rensa'){ bild('Före borttagning av objektet '+(S.objekt.fastighet||'')).then(()=>{ const ids=Object.keys(ARKIV); const nasta = ids.length ? klon(ARKIV[ids.sort((p,q)=>(ARKIV[q].savedAt||0)-(ARKIV[p].savedAt||0))[0]]) : null;
+        if (nasta) { delete ARKIV[nasta.id]; sparaArkiv(); S=normalisera(nasta); } else { const fk=S.fk, ak=S.aktiva; S=standard(); S.fk=fk; S.aktiva=ak; }
+        sparaNu(); vy={sida:'start',avd:null,yta:0,bekr:null}; if (typeof kartaObjektBytt==='function') kartaObjektBytt(); rita(); toast('Objektet är borttaget. Det kan återställas under Återställ tidigare version.'); }); return; } break;
+    case 'nyttObjekt': return nyttObjekt();
+    case 'oppnaObjekt': return oppnaObjekt(b.dataset.id);
+    case 'taBortObjekt': if(tidigare==='taBortObjekt:'+b.dataset.id) return taBortObjekt(b.dataset.id).then(rita); vy.bekr='taBortObjekt:'+b.dataset.id; return rita();
     case 'bmA': return bmExport('A');
     case 'bmZip': return bmExport('zip');
     case 'pdf': return oppnaPdf();
@@ -622,11 +740,11 @@ document.addEventListener('click', e=>{
     case 'csvAvd': return csvAvd();
     case 'csvYtor': return csvYtor();
     case 'skrivut': return window.print();
-    case 'backup': ladda(filnamn('sakerhetskopia','json'), JSON.stringify(S,null,1), 'json').then(ok=>{ if(ok) kopiaKlar(); }); return;
+    case 'backup': ladda(filnamn('sakerhetskopia','json'), kopiaText(), 'json').then(ok=>{ if(ok) kopiaKlar(); }); return;
     case 'dela': return delaKopia();
     case 'odLogin': return odToken(true);
     case 'odNu': return odLadda(true);
-    case 'siAnvand': a.man=a.man||{andel:{},dgv:{}}; a.man.si=b.dataset.sival; a.siArt=b.dataset.siart; toast('SI satt till '+b.dataset.siart+b.dataset.sival+'.'); break;
+    case 'siAnvand': a.man=a.man||{andel:{},dgv:{}}; a.man.si=b.dataset.sival; a.siArt = b.dataset.siart===res(a).siArtAuto ? '' : b.dataset.siart; toast('SI satt till '+b.dataset.siart+b.dataset.sival+'.'); break;
     case 'installera': if(installPrompt){ installPrompt.prompt(); installPrompt.userChoice.finally(()=>{ installPrompt=null; rita(); }); } return;
   }
   spara(); rita();
