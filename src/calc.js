@@ -1,7 +1,7 @@
 // ==== BERÄKNING (motsvarar bladen Beräkning + Formhöjder i Excel) ====
 // Trädslagskoder som i Beståndsmetoden. T/G/B/L finns i Excel-mallen; C/E/F är tillägg.
-const ARTER = ['T','G','B','L','C','E','F'];
-const ARTNAMN = {T:'Tall',G:'Gran',B:'Björk',L:'Övr. löv',C:'Contorta',E:'Ek',F:'Bok'};
+const ARTER = ['T','G','B','A','L','C','E','F'];
+const ARTNAMN = {T:'Tall',G:'Gran',B:'Björk',A:'Asp',L:'Övr. löv',C:'Contorta',E:'Ek',F:'Bok'};
 const FORMKLASSER = [0.55,0.60,0.65,0.70];
 // Formhöjder (m) per höjdklass (m) och formklass. Rad 0 = höjd 0–3,99 m.
 const FH_HOJD = [0,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35];

@@ -4,7 +4,7 @@
    COLOUR and TYPE: skogsgrön #1f4d2b, ljus barkbeige-vit, märkfärg orange #f26b1d; systemtypsnitt (fungerar offline).
    LAYOUT: en kolumn, stora tryckytor, klistrad navigering nederst. */
 :root{color-scheme:light dark;--bg:#f6f7f3;--card:#fff;--ink:#14201a;--mut:#5b6a60;--line:#d8ddd5;--g:#002D70;--g2:#2f7a45;--skog:#2f7a45;--glank:#002D70;--acc:#f26b1d;--accbg:#fff1e8;
---T:#c0703a;--G:#1f6b3a;--B:#c9b13b;--L:#7fae4a;--C:#8a5a9a;--E:#6b4a2b;--F:#3d7fa8}
+--T:#c0703a;--G:#1f6b3a;--B:#c9b13b;--A:#a8c94a;--L:#7fae4a;--C:#8a5a9a;--E:#6b4a2b;--F:#3d7fa8}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1410;--card:#162019;--ink:#e9efe9;--mut:#9db0a3;--line:#2a3a2f;--g:#0b3a85;--g2:#5fae72;--skog:#2f7a45;--glank:#9cb7e6;--accbg:#3a2211}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#0e1410;--card:#162019;--ink:#e9efe9;--mut:#9db0a3;--line:#2a3a2f;--g2:#5fae72;--accbg:#3a2211}:root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}

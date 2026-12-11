@@ -10,7 +10,7 @@ const tomYta = () => ({id:ny(), ga:{}, h:{}, d:{}, si:'', alder:'', mark:'', skv
 const standard = () => ({
   version:1, id:ny(),
   objekt:{fastighet:'', kommun:'', lan:'', varderare:'', faltarbete:idag(), anm:'', forsamling:'', lanKod:'', lansdel:'1', kartunderlag:'Ortofoto', vardtidp:'', bmNr:''},
-  fk:{T:0.65,G:0.65,B:0.55,L:0.55,C:0.65,E:0.55,F:0.55},
+  fk:{T:0.65,G:0.65,B:0.55,A:0.55,L:0.55,C:0.65,E:0.55,F:0.55},
   aktiva:['T','G','B','L'],
   separat:{B:true,C:true,E:true,F:true},
   avd:[]
@@ -21,7 +21,7 @@ try { S = JSON.parse(localStorage.getItem(NYCKEL)) || standard(); } catch(e){ S 
 // Äldre data: ägoslag som namn + målkod -> BM-kod.
 const GAMLA = {'Skog':null,'Berg':'3','Myr':'2','Skog imp':'3','Åker':'41','Bete':'42','Tomt':'51','Övr mark':'55','Vatten':'6'};
 function normalisera(d){
-  const S = Object.assign(standard(), d); S.objekt = Object.assign(standard().objekt, S.objekt);
+  const S = Object.assign(standard(), d); S.objekt = Object.assign(standard().objekt, S.objekt); S.fk = Object.assign(standard().fk, S.fk);
   if (!S.id) S.id = ny(); if (!Array.isArray(S.avd)) S.avd = [];
 S.avd.forEach(a=>{ if (a.agoslag in GAMLA) a.agoslag = a.agoslag==='Skog' ? ({PF:'91',NS:'92',NO:'93'}[a.malkod]||'1') : GAMLA[a.agoslag]; if(a.natur!==undefined && a.hkJust===undefined){ a.hkJust=''; } });
 // SI-trädslag: tomt = automatiskt från provytornas dominerande trädslag. Äldre data hade alltid 'T' förvalt.
@@ -178,23 +178,28 @@ function res(a){ const r = beraknaAvd(a, S.fk); const m=a.man||{}; r.siYtor = r.
   r.siArtAuto = dominantArt(a, r); r.siArtEff = a.siArt || r.siArtAuto || 'T';
   if (r.si==null && arSkog(a)) { // Inget SI inskrivet: föreslå automatiskt från provytorna.
     const art = SI_FRAN_BM[r.siArtEff], ya = SI_YTART[art]||art;
-    const hojder = a.ytor.map(y=>tal((y.h||{})[ya])).filter(v=>v!==''&&v>0);
+    const hojder = ytHojder(a, ya);
     if (art && art!=='bjork' && hojder.length && r.alder!=null) {
       const f = siBerakna(art, Math.max(...hojder), Math.round(r.alder), S.siRegion||'S');
       if (f) { r.si=f.si; r.siAuto=true; r.siArtEff=f.kod; }
     }
   }
   return r; }
+// Ythöjder för ett trädslag. Asp och övrigt löv används som reserv för varandra.
+function ytHojder(a, ya){
+  const h = x => a.ytor.map(y=>tal((y.h||{})[x])).filter(v=>v!==''&&v>0);
+  let l = h(ya); if (!l.length && ya==='A') l = h('L'); else if (!l.length && ya==='L') l = h('A'); return l;
+}
 // Dominerande trädslag på provytorna: störst volym, annars störst grundyta.
 function dominantArt(a, r){
   let best='', v=0; for (const x of ARTER){ const w=r.andel[x]||0; if (w>v){ v=w; best=x; } }
-  if (best) return best;
+  if (best) return best==='A' ? 'L' : best;
   const ga={}; for (const y of a.ytor) for (const x of ARTER){ const g=tal((y.ga||{})[x]); if(g!=='') ga[x]=(ga[x]||0)+g; }
   for (const x of ARTER) if ((ga[x]||0)>v){ v=ga[x]; best=x; }
-  return best;
+  return best==='A' ? 'L' : best; // asp har ingen egen SI-kod i BM, redovisas som L
 }
 const siText = (a,r) => r.si==null ? '' : (r.siArtEff||a.siArt||'') + Math.round(r.si);
-const arterMedData = r => BM_ORDNING.filter(x=>r.andel[x]>0);
+const arterMedData = r => ARTER.filter(x=>r.andel[x]>0);
 
 // Mjuka kontroller, samma gränser som Excel-mallens datavalidering.
 function varning(falt, v){
@@ -349,7 +354,7 @@ function vRes(){
    <p class="mut">! = data saknas. Volym = medel av ytor med volym (som i Excel-mallen). Dgv = volymvägd medeldiameter.</p></section>
    <section class="card noprint"><h2>Till BM-win</h2>${(()=>{const d=bmData(); return d.fel.length?`<div class="msgs">${d.fel.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:'';})()}
     <p class="mut">Körningsnummer: ${esc((tolkaKorning(S.objekt.bmNr)||{}).visa||'inte angivet (Inställningar)')}. Avdelningsfilen innehåller fältuppgifterna. Huvudfilen innehåller objektuppgifter och standardvärden för prislistor och kalkylräntor.</p>
-    <div class="row"><button class="pri" data-act="bmZip">Alla BM-filer (zip)</button><button data-act="bmA">Bara avdelningsfil (.00A)</button><button data-act="bmE">Bara huvudfil (.00E)</button></div><p class="mut">Zip-filen innehåller D- och M-filerna (.00A och .00E) för körningen. Packa upp dem i BM-win:s datamapp, där körningarna ligger. Då visas körningen i BM-win under Välj körningsnummer. Använd ett körningsnummer som inte redan finns i BM-win.</p></section>
+    <div class="row"><button class="pri" data-act="bmZip">Alla BM-filer (zip)</button></div><p class="mut">Zip-filen innehåller D- och M-filerna (.00A och .00E) för körningen. Packa upp dem i BM-win:s datamapp, där körningarna ligger. Då visas körningen i BM-win under Välj körningsnummer. Använd ett körningsnummer som inte redan finns i BM-win.</p></section>
    <section class="card noprint"><h2>Exportera</h2><div class="row">
     <button class="pri" data-act="csvAvd">Avdelningar (CSV)</button><button data-act="csvYtor">Ytdata (CSV)</button><button data-act="skrivut">Skriv ut / PDF</button></div>
     <p class="mut">CSV-filerna öppnas direkt i svenskt Excel (semikolon, decimalkomma).</p></section>`;
@@ -374,7 +379,7 @@ function vInst(){
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><div id="bilder" class="mut">Läser…</div></section>
    <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
-   <p class="mut">Fältstöd v20 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v21 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
@@ -463,13 +468,13 @@ function vHjalp(){
 // ==== SI-FÖRSLAG ====
 // Trädslag i förslaget: T/G med Hägglund (standard) eller SLU 2013; övriga med SLU 2013 (Johansson m.fl., Fakta Skog 14/2013).
 const SI_ARTER = [['T','Tall'],['G','Gran'],['bjork','Björk'],['asp','Asp'],['klibbal','Klibbal'],['graal','Gråal'],['ek','Ek'],['bok','Bok'],['contorta','Contorta'],['hybridasp','Hybridasp'],['poppel','Poppel']];
-const SI_YTART = {T:'T',G:'G',bjork:'B',asp:'L',klibbal:'L',graal:'L',ek:'E',bok:'F',contorta:'C',hybridasp:'L',poppel:'L'};
+const SI_YTART = {T:'T',G:'G',bjork:'B',asp:'A',klibbal:'L',graal:'L',ek:'E',bok:'F',contorta:'C',hybridasp:'L',poppel:'L'};
 const SI_FRAN_BM = {T:'T',G:'G',B:'bjork',L:'asp',E:'ek',F:'bok',C:'contorta'};
 function siIndata(a){
   const si = a.siInd || {}, r = res(a);
   let art = si.art || SI_FRAN_BM[a.siArt || r.siArtAuto] || 'T';
   const ya = SI_YTART[art] || art, bh = art==='bjork';
-  const hojder = a.ytor.map(y=>tal((y.h||{})[ya])).filter(v=>v!==''&&v>0);
+  const hojder = ytHojder(a, ya);
   return {art, bh, h: si.h??'', hFor: hojder.length ? Math.max(...hojder) : '', alder: si.alder??'', alderFor: (!bh && r.alder!=null) ? Math.round(r.alder) : ''};
 }
 function vSiForslag(a){
@@ -500,7 +505,7 @@ function uppdSi(){
   const d=siIndata(a), h = d.h!==''?d.h:d.hFor, al = d.alder!==''?d.alder:d.alderFor;
   const rr0=res(a), msi=tal((a.man||{}).si), kalla=document.getElementById('si-kalla'), msiEl=document.getElementById('m-si');
   if (msiEl){ msiEl.placeholder = rr0.siYtor!=null ? fmt(rr0.siYtor) : ''; }
-  const eff=rr0.siArtEff||'', artNamn={T:'tall',G:'gran',B:'björk',L:'löv',C:'contorta',E:'ek',F:'bok'};
+  const eff=rr0.siArtEff||'', artNamn={T:'tall',G:'gran',B:'björk',L:'asp och övriga löv',C:'contorta',E:'ek',F:'bok'};
   if (kalla) kalla.textContent = msi!=='' ? `SI ${eff}${fmt(msi)} är inskrivet och används. Du kan ändra värdet när som helst${rr0.siYtor!=null?', eller tömma fältet för att använda medel av ytornas SI ('+fmt(rr0.siYtor)+')':', eller tömma fältet för att få automatiskt förslag'}.`
     : rr0.siYtor!=null ? `Medel av SI på ytorna (${eff}${fmt(rr0.siYtor)}) används. Skriv in ett värde för att ändra.`
     : rr0.siAuto ? `${eff}${Math.round(rr0.si)} föreslås automatiskt från ytornas ${artNamn[a.siArt||rr0.siArtAuto]||''}${a.siArt?' (valt SI-trädslag)':''} och används, även i BM-exporten. Skriv in ett eget värde eller byt SI-trädslag för att ändra.`
