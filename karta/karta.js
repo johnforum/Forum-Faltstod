@@ -76,9 +76,10 @@ async function laddaPaket(){
     if (K.lagerPaket[p.id]) return;
     const lager=[];
     if (p.rutor){ const RL=RutLager(); lager.push(new RL({pid:p.id, minNativeZoom:p.minZ, maxNativeZoom:p.maxZ, maxZoom:21, bounds:L.latLngBounds(tillLL([p.box[0],p.box[1]]), tillLL([p.box[2],p.box[3]])), zIndex:1+i})); }
-    (p.lager||[]).forEach(l=>{ const g=L.featureGroup();
-      l.obj.forEach(o=>{ const ll=geomLL(o.g); const st={color:l.farg, weight:l.roll==='avd'?2.5:2, fill:false, interactive:false, dashArray:l.roll==='avd'?'6 4':null};
-        if (o.g.type.includes('Polygon')) L.polygon(ll, st).addTo(g); else if (o.g.type.includes('Line')) L.polyline(ll, st).addTo(g); else (o.g.type==='Point'?[ll]:ll).forEach(q=>L.circleMarker(q,{radius:4,color:l.farg,interactive:false}).addTo(g)); });
+    (p.lager||[]).forEach(l=>{ if (l.iObjekt) return; // linjer som lagts in i objektet ritas och ändras där
+      const g=L.featureGroup();
+      l.obj.forEach(o=>{ const ll=geomLL(o.g); const st={renderer:K.rend, color:l.farg, weight:l.roll==='avd'?2.5:2, fill:false, interactive:false, dashArray:l.roll==='avd'?'6 4':null};
+        if (o.g.type.includes('Polygon')) L.polygon(ll, st).addTo(g); else if (o.g.type.includes('Line')) L.polyline(ll, st).addTo(g); else (o.g.type==='Point'?[ll]:ll).forEach(q=>L.circleMarker(q,{renderer:K.rend,radius:4,color:l.farg,interactive:false}).addTo(g)); });
       g._etikett = l.etikett ? l.obj.filter(o=>o.p && o.p[l.etikett]!=null && o.p[l.etikett]!=='').map(o=>({ll:tillLL(etikettPunkt(o.g)), t:String(o.p[l.etikett])})) : [];
       lager.push(g); });
     K.lagerPaket[p.id]=lager;
@@ -165,10 +166,31 @@ function borjaRedigera(){
 }
 function slutaRedigera(){ K.lage='normal'; K.valdLinje=null; K.bildTagen=false; K.hist=[]; K.ritGrupp.clearLayers(); uppdSikte(); ritaAvdLager(); ritaVerktyg(); }
 // Linjeändar som inte sitter fast i någon annan linje ger ingen ny yta.
+// Ligger punkten på någon annan linje (ände, brytpunkt eller sträcka)?
+const arFast=(p, egenId)=>S.linjer.some(l=>l.id!==egenId && l.c.some((q,i)=>{ if(Math.hypot(q[0]-p[0],q[1]-p[1])<0.06) return true; if(!i) return false; const a=l.c[i-1], vx=q[0]-a[0], vy=q[1]-a[1], L2=vx*vx+vy*vy; if(!L2) return false; let t=((p[0]-a[0])*vx+(p[1]-a[1])*vy)/L2; if(t<0||t>1) return false; return Math.hypot(a[0]+t*vx-p[0],a[1]+t*vy-p[1])<0.06; }));
 function losaAndar(c, egenId){
-  const pa=(p)=>S.linjer.some(l=>l.id!==egenId && l.c.some((q,i)=>{ if(Math.hypot(q[0]-p[0],q[1]-p[1])<0.06) return true; if(!i) return false; const a=l.c[i-1], vx=q[0]-a[0], vy=q[1]-a[1], L2=vx*vx+vy*vy; if(!L2) return false; let t=((p[0]-a[0])*vx+(p[1]-a[1])*vy)/L2; if(t<0||t>1) return false; return Math.hypot(a[0]+t*vx-p[0],a[1]+t*vy-p[1])<0.06; }));
+  const pa=p=>arFast(p, egenId);
   const slut = Math.hypot(c[0][0]-c[c.length-1][0], c[0][1]-c[c.length-1][1])<0.06;
   return slut ? 0 : (pa(c[0])?0:1) + (pa(c[c.length-1])?0:1);
+}
+
+// Som pcSKOG: en linje som korsar andra linjer klipps där, så att lösa ändar inte sticker in i grannbeståndet.
+// Lösa ändar efter första/sista korsningen tas bort, och korsningspunkterna blir gemensamma brytpunkter i båda linjerna.
+// Bara gränslinjer (avdelning, ägoslag, fastighet) klipps. Väg och vattendrag ritas igenom utan att klippas.
+const KLIPP_KODER=[53,51,16];
+function klippLinje(l){
+  if (!KLIPP_KODER.includes(+l.kod)) return {kort:0, korsningar:0, ej:true};
+  const andra=S.linjer.filter(x=>x!==l), n=l.c.length-1;
+  const k=korsningar(l.c, andra.filter(x=>KLIPP_KODER.includes(+x.kod))).filter(x=>x.s>1e-6 && x.s<n-1e-6);
+  let s0=0, s1=n, kort=0;
+  if (k.length){ if(!arFast(l.c[0], l.id)) s0=k[0].s; if(!arFast(l.c[n], l.id)) s1=k[k.length-1].s; }
+  if ((s0>0 || s1<n) && s1-s0>1e-6){ const L0=linjeLangd(l.c); l.c=delAvLinje(l.c, s0, s1); kort=L0-linjeLangd(l.c); delete l.b; }
+  // Gemensamma brytpunkter vid korsningarna.
+  const kx=korsningar(l.c, andra), na=(c,p)=>c.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<0.01);
+  const perLinje=new Map(); kx.forEach(x=>(perLinje.get(x.id)||perLinje.set(x.id,[]).get(x.id)).push(x));
+  for (const [id,lst] of perLinje){ const o=S.linjer.find(y=>y.id===id); lst.sort((a,b)=>b.j-a.j||b.u-a.u).forEach(x=>{ if(!na(o.c,x.p)) o.c.splice(x.j+1,0,x.p.slice()); }); delete o.b; }
+  kx.slice().sort((a,b)=>b.s-a.s).forEach(x=>{ if(!na(l.c,x.p)) l.c.splice(Math.floor(x.s)+1,0,x.p.slice()); });
+  return {kort, korsningar:kx.length};
 }
 
 // ---- Verktygsrad ----
@@ -206,10 +228,11 @@ function ritaVerktyg(){
     const l=S.linjer.find(x=>x.id===K.valdLinje); info.hidden=false;
     if (l){
       info.innerHTML = `<b>Vald linje</b> ${ltypVal('bytTyp', l.kod)} · ${fmt(linjeLangd(l.c),0)} m · ${l.c.length} brytpunkter<br><span class="mut">Byt linjetyp i listan. <b>Dela linje</b> delar den där siktet är.</span>`;
-      v.innerHTML = `<button class="pri" data-k="andraLinje">Ändra brytpunkter</button><button data-k="delaLinje">Dela linje vid siktet</button>${K.bekr==='taBortLinje'?'<button class="confirm" data-k="taBortLinje">Bekräfta: ta bort linjen</button>':'<button class="danger" data-k="bekrLinje">Ta bort linje</button>'}<button data-k="avmarkera">Avmarkera</button>`;
+      v.innerHTML = `<button class="pri" data-k="andraLinje">Ändra brytpunkter</button><button data-k="delaLinje">Dela linje vid siktet</button>${KLIPP_KODER.includes(+l.kod)?'<button data-k="klippLinje">Klipp vid korsningar</button>':''}${K.bekr==='taBortLinje'?'<button class="confirm" data-k="taBortLinje">Bekräfta: ta bort linjen</button>':'<button class="danger" data-k="bekrLinje">Ta bort linje</button>'}<button data-k="avmarkera">Avmarkera</button>`;
     } else {
       const utan=(K.ytor||[]).filter(y=>!y.avd).length;
-      info.innerHTML = `<b>Redigering</b> · ${S.linjer.length} linjer · ${(K.ytor||[]).length} ytor${utan?` · <span style="color:#b3261e;font-weight:700">${utan} utan avd-ID</span>`:''}<br><span class="mut">Tryck på en linje för att ändra den, eller rita en ny. Ytorna byggs om av linjerna automatiskt.</span>`;
+      const bara=K.paket.some(pk=>(pk.lager||[]).some(l=>!l.iObjekt && ((l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv))));
+      info.innerHTML = (bara?`<div class="flag" style="margin-bottom:4px">Linjerna i kartpaketet är bara bakgrund och kan inte ändras. Tryck ☰ → <b>Lägg in linjer i objektet</b> först.</div>`:'') + `<b>Redigering</b> · ${S.linjer.length} linjer · ${(K.ytor||[]).length} ytor${utan?` · <span style="color:#b3261e;font-weight:700">${utan} utan avd-ID</span>`:''}<br><span class="mut">Tryck på en linje för att ändra den, eller rita en ny. Ytorna byggs om av linjerna automatiskt.</span>`;
       v.innerHTML = `<button class="pri" data-k="nyLinje">Ny linje</button><button data-k="linjeAngra" ${K.hist.length?'':'disabled'}>Ångra</button><button class="pri" data-k="slutaRedigera">Klar</button>`;
     }
     return;
@@ -245,7 +268,7 @@ function fastInfo(p){
   const kedjor=(g,fn)=>{ const gå=c=>{ if(typeof c[0][0]==='number') fn(c); else c.forEach(gå); }; if(g.type==='Point') return; if(g.type==='MultiPoint'||g.type==='LineString') fn(g.coordinates); else gå(g.coordinates); };
   const nara=b=>!(p[0]<b[0]-tol||p[0]>b[2]+tol||p[1]<b[1]-tol||p[1]>b[3]+tol);
   S.linjer.forEach(l=>{ if(K.red && l.id===K.red.id) return; if(nara(l.b||(l.b=geomBox({coordinates:l.c})))) kedja(l.c); });
-  K.paket.forEach(pk=>{ if(!pk.dold) (pk.lager||[]).forEach(l=>l.obj.forEach(o=>{ if(nara(o.b||(o.b=geomBox(o.g)))) kedjor(o.g, kedja); })); });
+  K.paket.forEach(pk=>{ if(!pk.dold) (pk.lager||[]).forEach(l=>!l.iObjekt && l.obj.forEach(o=>{ if(nara(o.b||(o.b=geomBox(o.g)))) kedjor(o.g, kedja); })); });
   if (K.lage==='rita' && K.pts.length>2) horn(K.pts[0]); // sluta mot första punkten
   if (K.lage==='rita') K.pts.slice(0,-1).forEach((q,i)=>{ if(i) linje(K.pts[i-1],q); });
   if (K.lage==='andra') K.red.v.forEach((q,i)=>{ if(i!==K.valtHorn) horn(q.p); });
@@ -361,10 +384,10 @@ function kartKlick(e){
     case 'avbrytSkiss': return avslutaRitning();
     case 'linjeKlar': {
       if (K.pts.length<2) return; linjeHist();
-      const ny={id:linjeId(), kod:+K.ltyp, c:K.pts.slice()}; S.linjer.push(ny); spara();
-      const fore=(K.ytor||[]).length, lo=arYtgrans(ny.kod)?losaAndar(ny.c, ny.id):0; ytorOm(); const efter=K.ytor.length;
+      const ny={id:linjeId(), kod:+K.ltyp, c:K.pts.slice()}; S.linjer.push(ny); const kl=klippLinje(ny); spara();
+      const fore=(K.ytor||[]).length, lo=KLIPP_KODER.includes(ny.kod)?losaAndar(ny.c, ny.id):0; ytorOm(); const efter=K.ytor.length;
       avslutaRitning();
-      return ktoast(`Linjen (${ltyp(ny.kod)[1]}) är sparad (${fmt(linjeLangd(ny.c),0)} m).`+(efter!==fore?` Ytor: ${fore} → ${efter}.`:'')+(lo?` Obs! ${lo===2?'Båda ändarna':'En ände'} sitter inte fast i någon linje.`:'')); }
+      return ktoast(`Linjen (${ltyp(ny.kod)[1]}) är sparad (${fmt(linjeLangd(ny.c),0)} m).`+(kl.kort>0.05?` Utstickande ände klipptes av (${fmt(kl.kort,1)} m).`:'')+(efter!==fore?` Ytor: ${fore} → ${efter}.`:'')+(lo?` Obs! ${lo===2?'Båda ändarna':'En ände'} sitter inte fast i någon linje.`:'')); }
     // Vald linje
     case 'andraLinje': if(l) startaAndra(l); return;
     case 'bekrLinje': K.bekr='taBortLinje'; return ritaVerktyg();
@@ -375,6 +398,7 @@ function kartKlick(e){
       let c1, c2; if (bt<1e-6){ if(bi===1) return ktoast('Siktet är vid linjens ände.'); c1=l.c.slice(0,bi); c2=l.c.slice(bi-1); } else if (bt>1-1e-6){ if(bi===l.c.length-1) return ktoast('Siktet är vid linjens ände.'); c1=l.c.slice(0,bi+1); c2=l.c.slice(bi); } else { c1=[...l.c.slice(0,bi),bp]; c2=[bp,...l.c.slice(bi)]; }
       linjeHist(); const i=S.linjer.indexOf(l); S.linjer.splice(i,1,{id:linjeId(),kod:l.kod,c:c1},{id:linjeId(),kod:l.kod,c:c2}); K.valdLinje=S.linjer[i].id; spara(); ritaAvdLager(); ritaVerktyg(); return ktoast('Linjen är delad i två.'); }
     case 'linjeAngra': return linjeAngra();
+    case 'klippLinje': { if(!l) return; linjeHist(); const kl=klippLinje(l); spara(); ytorOm(); ritaAvdLager(); ritaVerktyg(); return ktoast(kl.ej?ltyp(l.kod)[1]+' klipps inte (bara avdelnings-, ägoslags- och fastighetslinjer).':kl.kort>0.05?`Utstickande ände klipptes av (${fmt(kl.kort,1)} m).`:kl.korsningar?'Inga lösa ändar att klippa. Korsningarna är nu gemensamma brytpunkter.':'Linjen korsar inga andra linjer.'); }
     // Ändra brytpunkter
     case 'hornHit': if(K.valtHorn!=null){ sparaHistorik(); K.red.v[K.valtHorn].p=fast(franLL(K.karta.getCenter())); visaAndring(); } return;
     case 'putta': if(K.valtHorn!=null){ sparaHistorik(); const st=nudgeSteg(), d={v:[-st,0],o:[st,0],n:[0,st],s:[0,-st]}[b.dataset.d], x=K.red.v[K.valtHorn]; x.p=[rund(x.p[0]+d[0]), rund(x.p[1]+d[1])]; visaAndring(); } return;
@@ -456,6 +480,9 @@ function linjerFranPaket(id){
     const kod2 = l.typ==='yta' && l.kod==null ? (/avd|best/i.test(l.namn)?53:16) : kod;
     kedjor.forEach(c=>{
       const k=JSON.stringify(c), kr=JSON.stringify(c.slice().reverse()); if(finns.has(k)||finns.has(kr)){ hopp++; return; } finns.add(k); S.linjer.push({id:linjeId(), kod:kod2, c:c.map(q=>q.slice())}); nya++; }); });
+  // Paketets kopia av linjerna döljs, så att det bara finns en linje att trycka på och ändra.
+  lager.forEach(l=>{ l.iObjekt=true; }); kdb('paket','readwrite',st=>st.put(p)).catch(()=>{});
+  (K.lagerPaket[p.id]||[]).forEach(x=>K.karta.removeLayer(x)); delete K.lagerPaket[p.id]; laddaPaket();
   spara(); ytorOm(); ritaAvdLager(); ritaVerktyg(); K.el.querySelector('.kpanel').hidden=true;
   const utan=K.ytor.filter(y=>!y.avd).length;
   ktoast(`${nya} linjer inlagda${hopp?` (${hopp} fanns redan)`:''}. ${K.ytor.length} ytor${utan?`, ${utan} utan avd-ID (röda): tryck på en yta för att ge den ett nummer`:''}.`);
@@ -469,7 +496,7 @@ async function visaPanel(){
   const avdMed=S.avd.filter(a=>a.geom).length, ytMed=S.avd.reduce((s,a)=>s+(a.ytor||[]).filter(y=>y.pos).length,0);
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Karta och lager</h2><button data-k="stangPanel">Stäng</button></div>
    <h3>Kartpaket i den här enheten</h3>
-   ${K.paket.length? K.paket.map(x=>{ const nAvd=(x.lager||[]).filter(l=>l.roll==='avd').reduce((s,l)=>s+l.obj.length,0), nLin=(x.lager||[]).filter(l=>(l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv)).reduce((s,l)=>s+l.obj.length,0);
+   ${K.paket.length? K.paket.map(x=>{ const nAvd=(x.lager||[]).filter(l=>l.roll==='avd').reduce((s,l)=>s+l.obj.length,0), nLin=(x.lager||[]).filter(l=>!l.iObjekt && ((l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv))).reduce((s,l)=>s+l.obj.length,0);
      return `<div class="kpaket"><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="visa" data-id="${esc(x.id)}" ${x.dold?'':'checked'} style="width:22px;min-height:22px"> <b>${esc(x.namn)}</b></label>
      <div class="mut">${x.rutor?x.rutor+' kartbilder, '+fmt(KART.RES0/Math.pow(2,x.maxZ),2)+' m/pixel':'Inget ortofoto'}${(x.lager||[]).map(l=>', '+esc(l.namn)+' ('+l.obj.length+')').join('')} · ${mb(x.storlek||0)}</div>
      <div class="row" style="margin-top:6px"><button data-k="visaPaket" data-id="${esc(x.id)}">Visa</button><button data-k="sparaPaket" data-obj="1" data-id="${esc(x.id)}">Skicka objekt + karta</button><button data-k="sparaPaket" data-id="${esc(x.id)}">Bara kartan</button>${nLin?`<button data-k="linjerFranPaket" data-id="${esc(x.id)}">Lägg in ${nLin} linjer i objektet</button>`:''}${nAvd?`<button data-k="avdFranPaket" data-id="${esc(x.id)}">Lägg in ${nAvd} avdelningsgränser</button>`:''}${K.bekr==='paket:'+x.id?`<button class="confirm" data-k="taBortPaket" data-id="${esc(x.id)}">Bekräfta: ta bort paketet</button>`:`<button class="danger" data-k="bekrPaket" data-id="${esc(x.id)}">Ta bort</button>`}</div></div>`; }).join('') : '<p class="mut">Inga kartpaket ännu.</p>'}
@@ -975,7 +1002,7 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <li>Ortofotot måste vara i SWEREF 99 TM. Gränser får också vara i RT 90 2,5 gon V eller SWEREF 99 lokal zon; de räknas om. 0,5 m upplösning räcker oftast.</li></ul>
    <p><b>Flytta till iPad/iPhone.</b> Fyll i fastighet, län och kommun under <b>Avdelningar</b>. Tryck <b>Skicka objekt + karta</b> och skicka zip-filen till enheten (OneDrive, e-post eller AirDrop). På enheten: Karta → ☰ → Välj filer → välj zip-filen. Objektet, linjerna och ortofotot läses in på en gång och fungerar sedan utan nät.</p>
    <p><b>Avd-ID.</b> Tryck på en röd yta. Appen föreslår nästa lediga nummer; ändra med <b>−/+</b> eller skriv in det och tryck <b>Skapa avd</b>. Finns avdelningen redan i listan men utan yta, tryck <b>Koppla till befintlig</b>. Tryck på en avdelning för att byta nummer, öppna den, lägga en provyta, <b>Flytta avd-ID till siktet</b> (om ytan delats) eller <b>Ta bort avd-ID</b>.</p>
-   <p><b>Redigera linjer.</b> Tryck <b>Redigera linjer</b> och sedan <b>Ny linje</b>, välj linjetyp i listan. Flytta kartan så att siktet <b>+</b> ligger rätt och tryck <b>+ Punkt</b> för varje brytpunkt; fingret skymmer då aldrig det du pekar på. Du kan också gå längs gränsen och trycka <b>+ GPS-punkt</b>. <b>Vidhäftning:</b> ringen runt siktet visar sökavståndet; när en befintlig linje eller brytpunkt är inom ringen visas en grön ring och punkten hamnar exakt på den. <b>Börja och sluta på en befintlig linje</b>, så delas ytan. Under ritningen finns <b>Radera sista</b>, <b>Kasta om</b> (fortsätt från början av linjen), <b>Rensa skiss</b> och <b>Linje klar</b>.</p>
+   <p><b>Redigera linjer.</b> Tryck <b>Redigera linjer</b> och sedan <b>Ny linje</b>, välj linjetyp i listan. Flytta kartan så att siktet <b>+</b> ligger rätt och tryck <b>+ Punkt</b> för varje brytpunkt; fingret skymmer då aldrig det du pekar på. Du kan också gå längs gränsen och trycka <b>+ GPS-punkt</b>. <b>Vidhäftning:</b> ringen runt siktet visar sökavståndet; när en befintlig linje eller brytpunkt är inom ringen visas en grön ring och punkten hamnar exakt på den. <b>Börja och sluta på en befintlig linje</b>, så delas ytan. Som i pcSKOG klipps avdelnings-, ägoslags- och fastighetslinjer av där de korsar andra gränslinjer, så att inga ändar sticker in i grannbeståndet; korsningen blir en gemensam brytpunkt. Väg och vattendrag klipps inte. Under ritningen finns <b>Radera sista</b>, <b>Kasta om</b> (fortsätt från början av linjen), <b>Rensa skiss</b> och <b>Linje klar</b>.</p>
    <p><b>Ändra en linje.</b> I redigeringen trycker du på linjen. Byt linjetyp i listan, <b>Dela linje vid siktet</b>, <b>Ta bort linje</b> eller <b>Ändra brytpunkter</b>. Där trycker du på en brytpunkt (blir röd), flyttar kartan och trycker <b>Flytta hit</b>, eller puttar den med pilarna. Anslutande linjer följer med när en gemensam brytpunkt flyttas. Ytor och arealer räknas om direkt. <b>Ångra</b> finns i redigeringen, och appen sparar en version före varje redigering (Inställningar → Återställ tidigare version). Sökavståndet ställer du in under ☰ → Ritverktyg.</p>
    <p><b>Provytor.</b> Tryck ◎ för att visa din position. Stå på provytan och tryck <b>+ Provyta här</b>; en ny yta skapas i den avdelning du står i, med GPS-positionen. I ytformuläret kan du också trycka <b>Spara ytans GPS-position</b>.</p>
    <p><b>Tillbaka till pcSKOG.</b> Under ☰ → Exportera → <b>pcSKOG-plan (Forestand)</b> får du en xml-fil med avdelningarna (avd-ID, areal, ägoslag, huggningsklass, SI, ålder, volym, trädslag med dgv), ytorna och alla linjer. Öppna den i pcSKOG med <b>Arkiv → Öppna pcSKOG arkiv</b> och välj att lägga till den som ny plan. Bara kartans linjer: <b>Shapefil</b> får du en zip med <b>pcskog_linjer</b> (alla linjer med kolumnen <b>LINJEKOD</b>), avdelningsytor med avd-ID och areal, och provytor, i SWEREF 99 TM. I pcSKOG: lägg till filen som tema, <b>Importera linjer</b> → <b>Tilldela efter kolumn</b> → LINJEKOD. KML och GeoJSON finns också. BM-filerna påverkas inte.</p>

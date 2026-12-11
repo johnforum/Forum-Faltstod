@@ -347,3 +347,23 @@ function losUpp(polys){
   const ut=polygonisera(kvar, 0.01); return ut.length ? ut : polys;
 }
 if (typeof module!=='undefined') Object.assign(module.exports, {losUpp});
+// ---- Korsande linjer (som pcSKOG:s Avkorta) ----
+// Korsningar mellan linjen c och linjerna i andra ([{id, c}]). Returnerar [{s (läge längs c: segment+andel), p, id, j (segment i den andra), u}].
+function korsningar(c, andra){
+  const ut=[];
+  for (let i=1;i<c.length;i++){ const p=c[i-1], q=c[i], bx=[Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])];
+    for (const o of andra) for (let j=1;j<o.c.length;j++){ const r=o.c[j-1], s=o.c[j];
+      if (Math.max(r[0],s[0])<bx[0]||Math.min(r[0],s[0])>bx[2]||Math.max(r[1],s[1])<bx[1]||Math.min(r[1],s[1])>bx[3]) continue;
+      const d=(q[0]-p[0])*(s[1]-r[1])-(q[1]-p[1])*(s[0]-r[0]); if (Math.abs(d)<1e-12) continue;
+      const t=((r[0]-p[0])*(s[1]-r[1])-(r[1]-p[1])*(s[0]-r[0]))/d, u=((r[0]-p[0])*(q[1]-p[1])-(r[1]-p[1])*(q[0]-p[0]))/d;
+      if (t<-1e-9||t>1+1e-9||u<-1e-9||u>1+1e-9) continue;
+      ut.push({s:i-1+t, p:[rund(p[0]+t*(q[0]-p[0])), rund(p[1]+t*(q[1]-p[1]))], id:o.id, j:j-1, u}); } }
+  return ut.sort((a,b)=>a.s-b.s);
+}
+// Del av linjen mellan lägena s0 och s1 (segment+andel).
+function delAvLinje(c, s0, s1){
+  const P=s=>{ const i=Math.min(Math.floor(s), c.length-2), t=s-i; return [rund(c[i][0]+t*(c[i+1][0]-c[i][0])), rund(c[i][1]+t*(c[i+1][1]-c[i][1]))]; };
+  const ut=[P(s0)]; for (let k=Math.floor(s0)+1; k<=Math.ceil(s1)-1 && k<c.length; k++) if (k>s0+1e-9 && k<s1-1e-9) ut.push(c[k].slice()); ut.push(P(s1));
+  return ut.filter((p,i)=>!i || Math.hypot(p[0]-ut[i-1][0],p[1]-ut[i-1][1])>0.005);
+}
+if (typeof module!=='undefined') Object.assign(module.exports, {korsningar, delAvLinje});
