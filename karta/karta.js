@@ -86,12 +86,27 @@ async function wmsLagerNamn(tjanst){
     if (namn.length){ localStorage.setItem(nyckel, namn.join(',')); return namn.join(','); } } catch(e){}
   return '0';
 }
+// Skogsstyrelsens lager prövas på flera sätt (WMS 1.1.1, WMS 1.3.0, ArcGIS REST). Det sätt som fungerar sparas per lager.
+function sksVarianter(tjanst, stil, layers){
+  const wms=wmsAdress(tjanst), rest=wms.replace('/arcgis/services/','/arcgis/rest/services/').replace(/\/WMSServer$/,''), bild=/ImageServer/.test(wms);
+  const q=o=>Object.entries(o).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+  const v11=b=>wms+'?'+q({service:'WMS',request:'GetMap',version:'1.1.1',layers,styles:stil||'',srs:'EPSG:3006',bbox:b.join(','),width:512,height:512,format:'image/png',transparent:'true'});
+  const v13=b=>wms+'?'+q({service:'WMS',request:'GetMap',version:'1.3.0',layers,styles:stil||'',crs:'EPSG:3006',bbox:[b[1],b[0],b[3],b[2]].join(','),width:512,height:512,format:'image/png',transparent:'true'});
+  const r=b=>rest+(bild?'/exportImage?':'/export?')+q(Object.assign({bbox:b.join(','),bboxSR:3006,imageSR:3006,size:'512,512',format:bild?'png':'png32',transparent:'true',f:'image'}, bild&&stil?{renderingRule:JSON.stringify({rasterFunction:stil})}:{}));
+  return bild ? [['rest',r],['wms11',v11],['wms13',v13]] : [['wms11',v11],['wms13',v13],['rest',r]];
+}
+function SksLager(){ return L.TileLayer.extend({
+  initialize(o){ L.TileLayer.prototype.initialize.call(this,'',o); const spar=localStorage.getItem('faltstodkarta.sksv.'+o.lid); this._vi=Math.max(0,o.varianter.findIndex(v=>v[0]===spar)); this._fel=0; this._ok=false;
+    this.on('tileload',()=>{ if(!this._ok){ this._ok=true; localStorage.setItem('faltstodkarta.sksv.'+o.lid, o.varianter[this._vi][0]); } this._fel=0; });
+    this.on('tileerror',()=>{ if(this._ok || ++this._fel<2) return; this._fel=0;
+      if (this._vi < o.varianter.length-1){ this._vi++; this.redraw(); } else if(!this._meddelat){ this._meddelat=true; ktoast(o.namn+' kunde inte hämtas från Skogsstyrelsen just nu.'); } }); },
+  getTileUrl(c){ const tb=this._tileCoordsToNwSe(c), crs=this._map.options.crs, a=crs.project(tb[0]), z=crs.project(tb[1]);
+    return this.options.varianter[this._vi][1]([Math.min(a.x,z.x),Math.min(a.y,z.y),Math.max(a.x,z.x),Math.max(a.y,z.y)].map(x=>x.toFixed(2))); } }); }
 async function wmsUppd(){
   const pa=navigator.onLine; K.wmsLager=K.wmsLager||{};
-  for (const [id,,tjanst,stil] of WMS_LAGER){ const ska=pa && K.wmsPa.includes(id); let l=K.wmsLager[id];
+  for (const [id,namn,tjanst,stil] of WMS_LAGER){ const ska=pa && K.wmsPa.includes(id); let l=K.wmsLager[id];
     if (ska && !l){ let layers=await wmsLagerNamn(tjanst); if (stil) layers=layers.split(',')[0]; if (!K.wmsPa.includes(id)) continue;
-      l=K.wmsLager[id]=L.tileLayer.wms(wmsAdress(tjanst)+'?', {layers, styles:stil||'', format:'image/png', transparent:true, version:'1.1.1', tileSize:512, opacity:stil?0.6:0.8, zIndex:50, minZoom:7, maxZoom:21, updateWhenIdle:true, keepBuffer:0, className:'kwms'});
-      l._fel=0; l.on('tileerror', ()=>{ if(++l._fel===3) ktoast(WMS_LAGER.find(w=>w[0]===id)[1]+' kunde inte hämtas från Skogsstyrelsen just nu.'); }); l.on('tileload', ()=>{ l._fel=0; }); }
+      const SL=SksLager(); l=K.wmsLager[id]=new SL({lid:id, namn, varianter:sksVarianter(tjanst,stil,layers), tileSize:512, opacity:stil?0.6:0.8, zIndex:50, minZoom:7, maxZoom:21, updateWhenIdle:true, keepBuffer:0, className:'kwms'}); }
     if (l){ if (ska && !K.karta.hasLayer(l)) l.addTo(K.karta); else if (!ska && K.karta.hasLayer(l)) K.karta.removeLayer(l); } }
   attrUppd();
 }
