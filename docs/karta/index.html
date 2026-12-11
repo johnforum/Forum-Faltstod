@@ -822,6 +822,9 @@ body.kartlage main{max-width:none;padding:0}
 .kattr{position:absolute;left:4px;bottom:2px;z-index:800;font:11px/1.3 system-ui;background:rgba(255,255,255,.75);padding:1px 5px;border-radius:4px;color:#333}.kattr a{color:#1a5fb4}
 .kosm .leaflet-tile{width:257px!important;height:257px!important}
 
+.klas{border:2px solid #c99a2e;border-radius:12px;padding:4px 12px 12px;margin:14px 0;background:rgba(201,154,46,.08)}
+.klas h3{margin-top:8px}
+
 </style>
 </head>
 <body>
@@ -3000,10 +3003,12 @@ async function visaPanel(){
    <p class="mut" style="margin-top:4px">Positionerna finns kvar när de är släckta. I PDF-utskriften väljer du provytor separat (normalt av).</p>
    <h3>Översiktskarta</h3><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="osm" ${K.osmPa?'checked':''} style="width:22px;min-height:22px"> Visa OpenStreetMap under ortofotot när det finns nät</label>
    <p class="mut" style="margin-top:4px">Används för att hitta rätt och för att se var ortofotot finns. Den hämtas bara medan du tittar och sparas inte, så utan nät syns bara kartpaketen.</p>
-   <h3>Skogsstyrelsens lager</h3>${WMS_LAGER.filter(w=>!w[7]).map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
+   <h3>Skogsstyrelsens lager</h3>${WMS_LAGER.filter(w=>!w[7]&&!w[6]).map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
    <h3>Jordbruksverkets lager</h3>${WMS_LAGER.filter(w=>w[7]==='sjv').map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
-   <h3>Inloggning Skogsstyrelsen</h3><p class="mut" style="margin-top:0">Behövs bara för medelhöjd, medeldiameter, grundyta och volym. Använd ett eget konto från Skogsstyrelsen. Uppgifterna sparas bara på den här enheten och följer inte med i export eller säkerhetskopia.</p>
-   ${sksInlogg()?`<p style="margin:0">Inloggad som <b>${esc(sksInlogg().u)}</b>.</p><div class="row"><button data-k="sksGlom">Glöm inloggning</button></div>`:`<div class="grid"><div><label for="sks-u">Användarnamn</label><input id="sks-u" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div><label for="sks-p">Lösenord</label><input id="sks-p" type="password" autocomplete="off"></div></div><div class="row"><button data-k="sksSpara">Spara inloggning</button></div>`}
+   <div class="klas"><h3>🔒 Kräver inloggning hos Skogsstyrelsen</h3>
+   <p class="mut" style="margin-top:0">Skogliga grunddata. Lagren nedan fungerar bara med ett eget konto hos Skogsstyrelsen. Användarnamn och lösenord sparas bara på den här enheten och följer inte med i export eller säkerhetskopia.</p>
+   ${WMS_LAGER.filter(w=>w[6]).map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
+   ${sksInlogg()?`<p style="margin:8px 0 0">Inloggad som <b>${esc(sksInlogg().u)}</b>.</p><div class="row"><button data-k="sksGlom">Glöm inloggning</button></div>`:`<div class="grid" style="margin-top:8px"><div><label for="sks-u">Användarnamn</label><input id="sks-u" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div><label for="sks-p">Lösenord</label><input id="sks-p" type="password" autocomplete="off"></div></div><div class="row"><button data-k="sksSpara">Spara inloggning</button></div>`}</div>
    <div class="row"><button data-k="sksTest">Testa lagren (Skogsstyrelsen och Jordbruksverket)</button></div><div class="ksksTest"></div>
    <p class="mut" style="margin-top:4px">Hämtas direkt från Skogsstyrelsen (öppna data) och bara när det finns nät. Släckta lager hämtar ingenting. De syns från översiktsnivå och inåt, men kommer inte med i PDF-utskriften.</p>
    ${utskriftPanel()}
