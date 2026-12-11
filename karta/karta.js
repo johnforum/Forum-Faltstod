@@ -416,6 +416,7 @@ function kartKlick(e){
     case 'kml': return exporteraKml();
     case 'shape': return exporteraShape();
     case 'forestand': return exporteraForestand();
+    case 'forbered': return visaForbered();
     case 'fsIn': { const d=K.forberedda&&K.forberedda.fs[+b.dataset.i]; if(!d||d.inlast) return; forestandIn(d); d.inlast=true; const F=K.forberedda; if(!F.raster.length && !F.vektor.length){ K.el.querySelector('.kpanel').hidden=true; return; } return visaForbered(); }
     case 'skapaPaket': return skapaPaket();
   }
@@ -423,6 +424,7 @@ function kartKlick(e){
 function kartAndring(e){
   const t=e.target;
   if (t.dataset.kf==='filer' && t.files.length){ const f=[...t.files]; t.value=''; return lasInFiler(f); }
+  if (t.dataset.kf==='filerTill' && t.files.length){ const f=[...t.files]; t.value=''; return lasInFiler(f, true); }
   if (t.dataset.kf==='visa'){ const p=K.paket.find(x=>x.id===t.dataset.id); if(p){ p.dold=!t.checked; kdb('paket','readwrite',st=>st.put(p)); laddaPaket(); } }
   if (t.dataset.kn!==undefined){ const a=S.avd.find(x=>x.id===K.valdAvd); if(a){ a.nr=t.value.trim(); spara(); ritaEtiketter(); ritaVerktyg(); ktoast(a.nr?'Avdelningen har nr '+a.nr+'.':'Numret är borttaget.'); } return; }
   if (t.dataset.kf==='nynr'){ K.nyNr=t.value.trim(); return ritaVerktyg(); }
@@ -485,7 +487,8 @@ async function visaPanel(){
 }
 
 // ---- Inläsning av filer ----
-async function lasInFiler(filer){
+// tillagg: filerna läggs till de redan valda (ortofoto och gränser ligger ofta i olika mappar).
+async function lasInFiler(filer, tillagg){
   const p=K.el.querySelector('.kpanel'); p.hidden=false; p.innerHTML='<h2>Läser filer…</h2>';
   try {
     // Packa upp zip-filer och känn igen färdiga kartpaket.
@@ -496,9 +499,14 @@ async function lasInFiler(filer){
         for (const x of lista) if(!/(^|\/)(__MACOSX|\.)/.test(x.namn)) alla.push({name:x.namn.split('/').pop(), stig:/\.kmz$/i.test(f.name)&&/\.kml$/i.test(x.namn)?f.name.replace(/\.kmz$/i,'.kml'):x.namn, size:x.size, hamta:()=>x.blob()}); }
       else alla.push({name:f.name, stig:f.name, size:f.size, hamta:()=>Promise.resolve(f)});
     }
-    if (!alla.length){ if(!installerat){ await laddaPaket(); return visaPanel(); } return; }
-    K.forberedda = await analysera(alla); visaForbered();
-  } catch(e){ p.innerHTML=`<h2>Filerna kunde inte läsas</h2><p>${esc(e.message||e)}</p><button data-k="lager">Tillbaka</button>`; }
+    if (!alla.length){ if(tillagg && K.forberedda) return visaForbered(); if(!installerat){ await laddaPaket(); return visaPanel(); } return; }
+    const ny = await analysera(alla), F = tillagg && K.forberedda;
+    if (F){ const har=new Set(F.raster.map(r=>r.namn)), harV=new Set(F.vektor.map(v=>v.namn));
+      ny.raster.forEach(r=>{ if(!har.has(r.namn)) F.raster.push(r); }); ny.vektor.forEach(v=>{ if(!harV.has(v.namn)) F.vektor.push(v); });
+      F.fs=(F.fs||[]).concat(ny.fs||[]); F.fel=F.fel.concat(ny.fel); }
+    else K.forberedda = ny;
+    visaForbered();
+  } catch(e){ p.innerHTML=`<h2>Filerna kunde inte läsas</h2><p>${esc(e.message||e)}</p>${tillagg&&K.forberedda?'<button data-k="forbered">Tillbaka till de valda filerna</button>':'<button data-k="lager">Tillbaka</button>'}`; }
 }
 const basnamn = n => n.replace(/\.[^.]+$/,'').toLowerCase();
 async function analysera(alla){
@@ -600,6 +608,7 @@ function visaForbered(){
      <div><label>Avdelningsnummer i fält</label><select data-kv="avdFalt" data-i="${i}"><option value="">–</option>${v.falt.map(f=>`<option ${f===v.avdFalt?'selected':''}>${esc(f)}</option>`).join('')}</select></div>
      <div><label>Etikett</label><select data-kv="etikett" data-i="${i}"><option value="">Ingen</option>${v.falt.map(f=>`<option ${f===v.etikett?'selected':''}>${esc(f)}</option>`).join('')}</select></div></div></div>`;
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Förbered kartpaket</h2><button data-k="lager">Avbryt</button></div>
+   <div class="row" style="margin:8px 0"><label class="kfilknapp"><span>+ Lägg till fler filer…</span><input type="file" multiple data-kf="filerTill" hidden accept=".zip,.xml,.kml,.kmz,.tif,.tiff,.tfw,.jpg,.jpeg,.jgw,.png,.pgw,.wld,.shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json"></label><span class="mut">Ortofoto och gränser kan väljas var för sig, från olika mappar. Det du redan valt finns kvar.</span></div>
    ${(F.fs||[]).map((d,i)=>`<h3>pcSKOG-plan (Forestand)</h3><div class="kpaket"><b>${esc(d.namn||'Plan')}</b><div class="mut">${d.avd.length} avdelningar, ${d.linjer.length} linjer</div><div class="row" style="margin-top:6px">${d.inlast?'<span class="kfastok">✓ Inläst i objektet</span>':`<button class="pri" data-k="fsIn" data-i="${i}">Läs in avdelningar och linjer i objektet</button>`}</div></div>`).join('')}
    ${F.fel.length?`<div class="msgs">${F.fel.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:''}
    <h3>Ortofoto (${F.raster.length})</h3>${F.raster.map(r=>`<div class="mut">${esc(r.namn)} · ${r.bredd}×${r.hojd} px · ${fmt(r.res,2)} m/pixel · ${mb(r.storlek)}</div>`).join('')||'<p class="mut">Inget ortofoto valt.</p>'}
@@ -960,7 +969,7 @@ document.addEventListener('click', e=>{
 // Instruktionsavsnitt för kartan (visas i ?-sidan).
 function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och provytor',`
    <p>Kartan fungerar som i pcSKOG: man ritar <b>linjer</b> med linjetyp (Avdelning, Ägoslag, Fastighet, Riket, Bäck/dike, Traktorväg), och <b>ytorna byggs automatiskt av linjerna</b>. Varje yta får ett <b>avd-ID</b>. Arealen räknas fram ur ytan.</p>
-   <p><b>Förbered på datorn (en gång per objekt).</b> Exportera planen eller förtolkningen från pcSKOG med <b>Arkiv → Exportera plan → Export Forestand</b> (.xml). Då följer avdelningarna med sina nummer, ägoslag och ytor med. En Google Earth-fil (.kml) går också, men den innehåller bara linjer. Öppna Fältstöd med karta i Chrome eller Edge på datorn, gå till <b>Karta</b> → <b>☰</b> → <b>Välj filer</b> och markera på en gång xml- eller KML-filen och ortofotot (<b>.tif</b>, gärna med <b>.tfw</b>). Fastighetsgränser kan också läsas in som shapefil (<b>.shp, .shx, .dbf, .prj</b>) eller <b>.gpkg</b>. Tryck <b>Läs in avdelningar och linjer i objektet</b> (xml) eller <b>Skapa kartpaket</b> och sedan <b>Lägg in linjerna i objektet</b> (KML).</p>
+   <p><b>Förbered på datorn (en gång per objekt).</b> Exportera planen eller förtolkningen från pcSKOG med <b>Arkiv → Exportera plan → Export Forestand</b> (.xml). Då följer avdelningarna med sina nummer, ägoslag och ytor med. En Google Earth-fil (.kml) går också, men den innehåller bara linjer. Öppna Fältstöd med karta i Chrome eller Edge på datorn, gå till <b>Karta</b> → <b>☰</b> → <b>Välj filer</b> och välj ortofotot (<b>.tif</b>, gärna med <b>.tfw</b>). Ligger gränserna i en annan mapp trycker du <b>+ Lägg till fler filer</b> och väljer xml- eller KML-filen, eller fastighetsgränser som shapefil (<b>.shp, .shx, .dbf, .prj</b>) eller <b>.gpkg</b>. Det du redan valt finns kvar. Tryck <b>Läs in avdelningar och linjer i objektet</b> (xml) eller <b>Skapa kartpaket</b> och sedan <b>Lägg in linjerna i objektet</b> (KML).</p>
    <ul><li>pcSKOG:s KML innehåller bara linjer och inga avdelningsnummer. Linjerna delas upp per linjetyp med pcSKOG:s linjekoder (16 Fastighet, 51 Ägoslag, 53 Avdelning, 29 Riket, 41 Bäck/dike, 23 Traktorväg). Bäck/dike och traktorväg följer med men bildar inga ytor.</li>
    <li>En avdelning kan bestå av flera ytor: tryck på ytan och <b>Koppla till befintlig avdelning</b>. Ytor utan avd-ID visas <b>röda med ?</b>. Avd-ID kan sättas på datorn eller i fält.</li>
    <li>Ortofotot måste vara i SWEREF 99 TM. Gränser får också vara i RT 90 2,5 gon V eller SWEREF 99 lokal zon; de räknas om. 0,5 m upplösning räcker oftast.</li></ul>
