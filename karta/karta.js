@@ -41,28 +41,62 @@ const OSM_URL='https://tile.openstreetmap.org/';
 const merc={ x:(lo,z)=>(lo+180)/360*Math.pow(2,z), y:(la,z)=>{ const r=la*Math.PI/180; return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*Math.pow(2,z); },
   lo:(x,z)=>x/Math.pow(2,z)*360-180, la:(y,z)=>{ const n=Math.PI*(1-2*y/Math.pow(2,z)); return 180/Math.PI*Math.atan(Math.sinh(n)); } };
 const OsmLager = () => L.GridLayer.extend({ createTile(c, done){
+  const o=this.options;
   const cv=document.createElement('canvas'); cv.width=cv.height=256;
   if (!navigator.onLine){ setTimeout(()=>done(null,cv),0); return cv; }
   const span=rutStorlek(c.z), res=span/256, e0=KART.OX+c.x*span, n1=KART.OY-c.y*span;
   const horn=[[e0,n1],[e0+span,n1],[e0,n1-span],[e0+span,n1-span]].map(p=>SWEREF.bak(p[0],p[1]));
-  const lat=(horn[0][0]+horn[3][0])/2, zo=Math.max(0, Math.min(19, Math.round(Math.log2(156543.03*Math.cos(lat*Math.PI/180)/res))));
+  const lat=(horn[0][0]+horn[3][0])/2, zo=Math.max(0, Math.min(o.maxZo||19, Math.round(Math.log2(156543.03*Math.cos(lat*Math.PI/180)/res))));
   const xs=horn.map(h=>merc.x(h[1],zo)), ys=horn.map(h=>merc.y(h[0],zo)), N=Math.pow(2,zo);
   const tx0=Math.floor(Math.min(...xs)), tx1=Math.floor(Math.max(...xs)), ty0=Math.max(0,Math.floor(Math.min(...ys))), ty1=Math.min(N-1,Math.floor(Math.max(...ys)));
   const g=cv.getContext('2d'), px=(la,lo)=>{ const [e,n]=SWEREF.fram(la,lo); return [(e-e0)/res, (n1-n)/res]; };
   const jobb=[]; for (let ty=ty0; ty<=ty1; ty++) for (let tx=tx0; tx<=tx1; tx++) jobb.push([tx,ty]);
   if (!jobb.length || jobb.length>16){ setTimeout(()=>done(null,cv),0); return cv; }
   let kvar=jobb.length;
-  jobb.forEach(([tx,ty])=>{ const im=new Image(); im.decoding='async'; im.crossOrigin='anonymous';
+  jobb.forEach(([tx,ty])=>{ const im=new Image(); im.decoding='async'; if(!o.urlFn) im.crossOrigin='anonymous';
     im.onload=()=>{ const a=px(merc.la(ty,zo),merc.lo(tx,zo)), b=px(merc.la(ty,zo),merc.lo(tx+1,zo)), d=px(merc.la(ty+1,zo),merc.lo(tx,zo));
       g.setTransform((b[0]-a[0])/256,(b[1]-a[1])/256,(d[0]-a[0])/256,(d[1]-a[1])/256,a[0],a[1]); g.drawImage(im,0,0,256.6,256.6); g.setTransform(1,0,0,1,0,0); if(--kvar===0) done(null,cv); };
-    im.onerror=()=>{ if(--kvar===0) done(null,cv); };
-    im.src=OSM_URL+zo+'/'+(((tx%N)+N)%N)+'/'+ty+'.png'; });
+    im.onerror=()=>{ if(o.onFel) o.onFel(); if(--kvar===0) done(null,cv); };
+    if (o.onRuta) o.onRuta();
+    im.src=o.urlFn ? o.urlFn(zo,((tx%N)+N)%N,ty) : OSM_URL+zo+'/'+(((tx%N)+N)%N)+'/'+ty+'.png'; });
   return cv; } });
+// ---- Google flygbild (Map Tiles API, användarens egen API-nyckel, bara online, ingen förhandsnedladdning) ----
+const GKEY='faltstodkarta.googlenyckel';
+const gNyckel=()=>localStorage.getItem(GKEY)||'';
+async function gSession(){
+  const k=gNyckel(); if(!k) throw new Error('Ingen API-nyckel.');
+  try { const s=JSON.parse(localStorage.getItem('faltstodkarta.gsession')||'null'); if (s && s.k===k.slice(-6) && s.exp*1000>Date.now()+3600000) return s.s; } catch(e){}
+  const r=await fetch('https://tile.googleapis.com/v1/createSession?key='+encodeURIComponent(k), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mapType:'satellite', language:'sv-SE', region:'SE'})});
+  const j=await r.json().catch(()=>({}));
+  if (!r.ok || !j.session) throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+  localStorage.setItem('faltstodkarta.gsession', JSON.stringify({s:j.session, exp:+j.expiry||0, k:k.slice(-6)})); return j.session;
+}
+function gRakna(){ const m=new Date().toISOString().slice(0,7); let c=K.gRaknare; if(!c){ try{ c=JSON.parse(localStorage.getItem('faltstodkarta.grutor')||'{}'); }catch(e){ c={}; } } if(c.m!==m) c={m,n:0}; c.n++; K.gRaknare=c; if (c.n%10===0) localStorage.setItem('faltstodkarta.grutor', JSON.stringify(c)); clearTimeout(K.gRakT); K.gRakT=setTimeout(()=>localStorage.setItem('faltstodkarta.grutor', JSON.stringify(c)),1500); }
+window.addEventListener('pagehide', ()=>{ if (typeof K!=='undefined' && K && K.gRaknare) localStorage.setItem('faltstodkarta.grutor', JSON.stringify(K.gRaknare)); });
+function gRutorManad(){ const m=new Date().toISOString().slice(0,7); try{ const c=K.gRaknare||JSON.parse(localStorage.getItem('faltstodkarta.grutor')||'{}'); return c.m===m?c.n:0; }catch(e){ return 0; } }
+async function gAttrUppd(){
+  const el=K.el.querySelector('.kgoogle'); if(!el || !K.gSess) return;
+  const b=K.karta.getBounds(); let z=K.karta.getZoom(); const zo=Math.max(0,Math.min(20,Math.round(Math.log2(156543.03*Math.cos(b.getCenter().lat*Math.PI/180)/(rutStorlek(z)/256)))));
+  try { const r=await fetch('https://tile.googleapis.com/tile/v1/viewport?'+new URLSearchParams({session:K.gSess, key:gNyckel(), zoom:zo, north:b.getNorth().toFixed(5), south:b.getSouth().toFixed(5), east:b.getEast().toFixed(5), west:b.getWest().toFixed(5)})); const j=await r.json(); el.querySelector('span').textContent=j.copyright||''; } catch(e){}
+}
+async function googleUppd(){
+  const pa=K.webbBg==='google' && navigator.onLine && !!gNyckel();
+  if (pa && !K.goog){
+    try { K.gSess=await gSession(); K.gStatus='aktiv'; }
+    catch(e){ K.gStatus='fel: '+String(e.message||e).replace(/\.+$/,''); ktoast('Google flygbild kunde inte startas: '+(e.message||e)); return attrUppd(); }
+    const OL=OsmLager(); K.goog=new OL({zIndex:0, maxZoom:21, maxZo:20, updateWhenIdle:true, keepBuffer:1, className:'kosm', urlFn:(z,x,y)=>'https://tile.googleapis.com/v1/2dtiles/'+z+'/'+x+'/'+y+'?session='+encodeURIComponent(K.gSess)+'&key='+encodeURIComponent(gNyckel()), onRuta:gRakna});
+    K.karta.on('moveend', ()=>{ if(K.goog && K.karta.hasLayer(K.goog)){ clearTimeout(K.gAttrT); K.gAttrT=setTimeout(gAttrUppd, 800); } });
+  }
+  if (K.goog){ if (pa && !K.karta.hasLayer(K.goog)) K.goog.addTo(K.karta); else if (!pa && K.karta.hasLayer(K.goog)) K.karta.removeLayer(K.goog); }
+  let g=K.el.querySelector('.kgoogle');
+  if (pa && K.goog){ if(!g){ g=document.createElement('div'); g.className='kgoogle'; g.innerHTML='<b>Google Maps</b> <span></span>'; K.el.appendChild(g); } gAttrUppd(); } else if (g) g.remove();
+  attrUppd();
+}
 function osmUppd(){
-  const pa=K.osmPa && navigator.onLine;
+  const pa=K.webbBg==='osm' && navigator.onLine; K.osmPa=K.webbBg==='osm';
   if (pa && !K.osm){ const OL=OsmLager(); K.osm=new OL({zIndex:0, maxZoom:21, updateWhenIdle:true, keepBuffer:1, className:'kosm'}); }
   if (K.osm){ if (pa && !K.karta.hasLayer(K.osm)) K.osm.addTo(K.karta); else if (!pa && K.karta.hasLayer(K.osm)) K.karta.removeLayer(K.osm); }
-  attrUppd();
+  return googleUppd();
 }
 function attrUppd(){
   const delar=[]; if (K.osmPa && navigator.onLine) delar.push('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragsgivare');
@@ -204,7 +238,7 @@ function kartaSkapa(m){
   const karta = L.map(el.querySelector('#kartan'), {crs:skapaCRS(), preferCanvas:true, renderer:rend, attributionControl:false, minZoom:0, maxZoom:21, zoomControl:!('ontouchstart' in window), center:[62,16], zoom:2});
   el.querySelector('#kartan').style.position='absolute';
   K = {el, karta, paket:[], lagerPaket:{}, avdGrupp:L.layerGroup().addTo(karta), ytGrupp:L.layerGroup().addTo(karta), etiketter:L.layerGroup().addTo(karta), ritGrupp:L.layerGroup().addTo(karta), gpsGrupp:L.layerGroup().addTo(karta),
-    lage:'normal', valdAvd:null, valdYta:null, valdLinje:null, ytor:null, hist:[], redHist:[], red:null, ltyp:+(localStorage.getItem('faltstodkarta.ltyp')||53), fyll:+(localStorage.getItem('faltstodkarta.fyll2')??0.4), bakgrund:localStorage.getItem('faltstodkarta.bakgrund'), osmPa:localStorage.getItem('faltstodkarta.osm')!=='0', visaYtor:localStorage.getItem('faltstodkarta.ytor')!=='0', wmsPa:(()=>{ try{ return JSON.parse(localStorage.getItem('faltstodkarta.wms')||'[]'); }catch(e){ return []; } })(), rend, pts:[], gps:null, gpsWatch:null, folj:false, bekr:null, fastLage:localStorage.getItem('faltstodkarta.fast')||'normal', tryck:!pekskarm(), valtHorn:null, sikt:null, siktFast:null};
+    lage:'normal', valdAvd:null, valdYta:null, valdLinje:null, ytor:null, hist:[], redHist:[], red:null, ltyp:+(localStorage.getItem('faltstodkarta.ltyp')||53), fyll:+(localStorage.getItem('faltstodkarta.fyll2')??0.4), bakgrund:localStorage.getItem('faltstodkarta.bakgrund'), osmPa:localStorage.getItem('faltstodkarta.osm')!=='0', webbBg: localStorage.getItem('faltstodkarta.webbbg') || (localStorage.getItem('faltstodkarta.osm')!=='0'?'osm':'av'), visaYtor:localStorage.getItem('faltstodkarta.ytor')!=='0', wmsPa:(()=>{ try{ return JSON.parse(localStorage.getItem('faltstodkarta.wms')||'[]'); }catch(e){ return []; } })(), rend, pts:[], gps:null, gpsWatch:null, folj:false, bekr:null, fastLage:localStorage.getItem('faltstodkarta.fast')||'normal', tryck:!pekskarm(), valtHorn:null, sikt:null, siktFast:null};
   try { const v=JSON.parse(localStorage.getItem('faltstod.kartvy')); if(v) karta.setView(v.c, v.z); } catch(e){}
   karta.on('zoomend', ()=>{ if (K.paket.some(p=>p.rutBoxar)) visaLagerPaket(); });
   karta.on('moveend', ()=>{ localStorage.setItem('faltstod.kartvy', JSON.stringify({c:karta.getCenter(), z:karta.getZoom()}));
@@ -635,6 +669,9 @@ function kartKlick(e){
     case 'bakgrund': return bytBakgrund();
     case 'kartPdf': return kartPdf();
     case 'sksTest': return sksTest();
+    case 'gSpara': { const k=((K.el.querySelector('#g-nyckel')||{}).value||'').trim(); if(!k) return ktoast('Klistra in API-nyckeln först.'); localStorage.setItem(GKEY,k); localStorage.removeItem('faltstodkarta.gsession'); K.gStatus=null; K.webbBg='google'; localStorage.setItem('faltstodkarta.webbbg','google'); localStorage.setItem('faltstodkarta.osm','0'); if(K.goog){ K.karta.removeLayer(K.goog); K.goog=null; } return osmUppd().then(visaPanel); }
+    case 'gAktivera': { K.webbBg='google'; localStorage.setItem('faltstodkarta.webbbg','google'); localStorage.setItem('faltstodkarta.osm','0'); return osmUppd().then(visaPanel); }
+    case 'gGlom': { localStorage.removeItem(GKEY); localStorage.removeItem('faltstodkarta.gsession'); if(K.goog){ K.karta.removeLayer(K.goog); K.goog=null; } K.gSess=null; K.gStatus=null; if(K.webbBg==='google'){ K.webbBg='osm'; localStorage.setItem('faltstodkarta.webbbg','osm'); localStorage.setItem('faltstodkarta.osm','1'); } osmUppd(); ktoast('API-nyckeln är borttagen från enheten.'); return visaPanel(); }
     case 'sksSpara': { const u=(K.el.querySelector('#sks-u')||{}).value||'', pw=(K.el.querySelector('#sks-p')||{}).value||''; if(!u.trim()||!pw) return ktoast('Fyll i både användarnamn och lösenord.'); localStorage.setItem('faltstodkarta.sksinlogg', JSON.stringify({u:u.trim(), p:pw})); K.sksToken=null; K.sksMeddelat=false; ktoast('Inloggningen är sparad på enheten. Tryck på Testa lagren för att prova den.'); return visaPanel(); }
     case 'sksGlom': { localStorage.removeItem('faltstodkarta.sksinlogg'); K.sksToken=null; ['mhojd','vol','mdiam','gy'].forEach(id=>{ if(K.wmsLager&&K.wmsLager[id]){ K.karta.removeLayer(K.wmsLager[id]); delete K.wmsLager[id]; } }); ktoast('Inloggningen är borttagen från enheten.'); return visaPanel(); }
     case 'valjBakgrund': K.bakgrund=b.dataset.id; localStorage.setItem('faltstodkarta.bakgrund', K.bakgrund); visaLagerPaket(); return visaPanel();
@@ -714,7 +751,7 @@ function kartAndring(e){
   const t=e.target;
   if (t.dataset.kf==='visaYtor'){ K.visaYtor=t.checked; localStorage.setItem('faltstodkarta.ytor', t.checked?'1':'0'); return ritaAvdLager(); }
   if (t.dataset.kf==='wms'){ const id=t.dataset.id; K.wmsPa=K.wmsPa.filter(x=>x!==id); if (t.checked) K.wmsPa.push(id); localStorage.setItem('faltstodkarta.wms', JSON.stringify(K.wmsPa)); if (t.checked && !navigator.onLine) ktoast('Lagret visas när du har nät.'); return wmsUppd(); }
-  if (t.dataset.kf==='osm'){ K.osmPa=t.checked; localStorage.setItem('faltstodkarta.osm', t.checked?'1':'0'); return osmUppd(); }
+  if (t.dataset.kf==='webbbg'){ K.webbBg=t.value; localStorage.setItem('faltstodkarta.webbbg', t.value); localStorage.setItem('faltstodkarta.osm', t.value==='osm'?'1':'0'); if (t.value==='google' && !gNyckel()) ktoast('Fyll i en API-nyckel i rutan Google flygbild.'); osmUppd().then(visaPanel); return; }
   if (t.dataset.kf==='lagerVisa' || t.dataset.kf==='lagerFarg'){ const p=K.paket.find(x=>x.id===t.dataset.id), l=p&&p.lager[+t.dataset.i]; if(!l) return;
     if (t.dataset.kf==='lagerVisa'){ l.dold=!t.checked; kdb('paket','readwrite',st=>st.put(p)); visaLagerPaket(); ritaEtiketter(); return; }
     l.farg=t.value; kdb('paket','readwrite',st=>st.put(p)); (K.lagerPaket[p.id]||[]).forEach(x=>K.karta.removeLayer(x)); delete K.lagerPaket[p.id]; return laddaPaket(); }
@@ -782,8 +819,15 @@ async function visaPanel(){
    <label class="row" style="margin:8px 0 0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="tryck" ${K.tryck?'checked':''} style="width:22px;min-height:22px"> Sätt punkter även genom att trycka direkt i kartan (bra med mus, mindre noggrant med finger)</label>
    <h3>Provytor</h3><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="visaYtor" ${K.visaYtor?'checked':''} style="width:22px;min-height:22px"> Visa provytorna i kartan (${S.avd.reduce((t,a)=>t+(a.ytor||[]).filter(y=>y.pos).length,0)} med sparad position)</label>
    <p class="mut" style="margin-top:4px">Positionerna finns kvar när de är släckta. I PDF-utskriften väljer du provytor separat (normalt av).</p>
-   <h3>Översiktskarta</h3><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="osm" ${K.osmPa?'checked':''} style="width:22px;min-height:22px"> Visa OpenStreetMap under ortofotot när det finns nät</label>
-   <p class="mut" style="margin-top:4px">Används för att hitta rätt och för att se var ortofotot finns. Den hämtas bara medan du tittar och sparas inte, så utan nät syns bara kartpaketen.</p>
+   <h3>Bakgrundskarta på nätet</h3>
+   <label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="radio" name="webbbg" data-kf="webbbg" value="osm" ${K.webbBg==='osm'?'checked':''} style="width:22px;min-height:22px"> OpenStreetMap</label>
+   <label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="radio" name="webbbg" data-kf="webbbg" value="google" ${K.webbBg==='google'?'checked':''} style="width:22px;min-height:22px"> Google flygbild 🔒</label>
+   <label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="radio" name="webbbg" data-kf="webbbg" value="av" ${K.webbBg==='av'?'checked':''} style="width:22px;min-height:22px"> Ingen (bara kartpaketen)</label>
+   <p class="mut" style="margin-top:4px">Visas under ortofotot och bara när det finns nät. Den hämtas medan du tittar och sparas inte, så utan nät syns bara kartpaketen.</p>
+   <div class="klas"><h3>🔒 Google flygbild (egen API-nyckel)</h3>
+   ${gNyckel()?`<p style="margin:0">Nyckel sparad (…${esc(gNyckel().slice(-4))}). Status: <b>${esc(K.webbBg==='google'?(K.gStatus||'startar'):'inte vald')}</b>. Hämtade rutor denna månad på den här enheten: <b>${gRutorManad()}</b>.</p><div class="row">${K.webbBg!=='google'?'<button data-k="gAktivera">Aktivera</button>':''}<button data-k="gGlom">Glöm nyckel</button></div>`
+     :`<div><label for="g-nyckel">API-nyckel (Google Maps Platform)</label><input id="g-nyckel" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div class="row"><button data-k="gSpara">Spara och aktivera</button></div>`}
+   <details><summary>Hjälp: så skaffar man en nyckel</summary><p class="mut">1. Logga in på Google Cloud Console och skapa ett projekt med fakturering. 2. Aktivera <b>Map Tiles API</b>. 3. Skapa en API-nyckel och begränsa den till webbplatsen <b>https://johnforum.github.io/*</b> (HTTP-hänvisare) och till Map Tiles API. 4. Sätt en budget och en kvot per dag så att kostnaden inte kan skena. Nyckeln kan vara gemensam för Forum eller personlig. Den sparas bara på den här enheten och följer inte med i export eller säkerhetskopia. Google tillåter inte att bilderna sparas för användning utan nät.</p></details></div>
    <h3>Skogsstyrelsens lager</h3>${WMS_LAGER.filter(w=>!w[7]&&!w[6]).map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
    <h3>Jordbruksverkets lager</h3>${WMS_LAGER.filter(w=>w[7]==='sjv').map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
    <div class="klas"><h3>🔒 Kräver inloggning hos Skogsstyrelsen</h3>
@@ -1448,6 +1492,7 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <p><b>Skogsstyrelsens lager.</b> Under ☰ → Skogsstyrelsens lager kan du tända avverkningsanmälningar, utförda avverkningar, nyckelbiotoper, objekt med naturvärden, sumpskogar, biotopskydd och naturvårdsavtal, samt medelhöjd, medeldiameter, grundyta och volym från skogliga grunddata. Under Jordbruksverkets lager finns jordbruksblocken från senaste året. När de är tända kan du trycka i kartan för att se blockets ägoslag (åker eller bete) och blocknummer (färgskalor som ger en bild av skogen men inte ersätter mätningar). Dessa fyra kräver ett konto hos Skogsstyrelsen. Användarnamn och lösenord fyller du i under ☰ → Inloggning Skogsstyrelsen. De sparas bara på enheten och kan tas bort med Glöm inloggning. Lagren hämtas direkt från Skogsstyrelsen och kräver nät. Alla är släckta från början, och ett släckt lager hämtar ingenting. Lagren följer inte med när du är utan nät och kommer inte med i PDF-utskriften. Vissa lager, till exempel nyckelbiotoper, ritas bara när du har zoomat in. Om ett lager inte syns kan du trycka på <b>Testa lagren</b>, så prövar appen alla sätt att hämta lagren där kartan står och visar resultatet. Klicka i Skogens karta på Skogsstyrelsens webbplats om du behöver detaljer om ett objekt.</p>
    <p><b>Provytor i kartan.</b> När du sparar en provytas GPS-position blir den en numrerad punkt i kartan. Under ☰ → Provytor tänder och släcker du punkterna, så att kartan inte blir plottrig. Positionerna finns kvar och följer med i exporten. I PDF-utskriften är provytorna normalt avstängda, så att avdelningsnummer och huggningsklass syns tydligt. Kryssa i ”Ta med provytor” om du vill ha dem med.</p>
    <p><b>Kompass.</b> När kartan följer dig visar pilen vid GPS-punkten åt vilket håll telefonen pekar, även när du står still. Riktningen är rättad för missvisning och kartans rutnät (SWEREF 99 TM), så pilen stämmer mot kartan. iPhone/iPad frågar en gång om appen får använda rörelse och orientering: svara Tillåt. Kompassen störs av metall och magneter (till exempel ett fodral med magnetlås) och behöver ibland kalibreras genom att telefonen vrids i en åtta.</p>
+   <p><b>Google flygbild.</b> Under ☰ → Bakgrundskarta på nätet kan du välja Google flygbild i stället för OpenStreetMap. Det kräver en egen API-nyckel från Google Maps Platform (Map Tiles API). Nyckeln kan vara gemensam för Forum eller personlig. Den fylls i i den inramade rutan och sparas bara på enheten. Glöm nyckel tar bort den. Flygbilden visas bara med nät och sparas inte för användning utan nät, eftersom Googles villkor inte tillåter det. Google tar betalt per hämtad ruta över en gratisnivå, och rutan visar hur många rutor enheten hämtat denna månad. Sätt därför en budget i Google Cloud.</p>
    <p><b>Översiktskarta och ortofoto i rutor.</b> När det finns nät visas OpenStreetMap som översiktskarta under ortofotot (stängs av under ☰). Den hämtas bara medan du tittar och finns inte utan nät. Ortofoto från Lantmäteriets STAC kan läsas in som många rutor (GeoTIFF) på en gång, utan att slås ihop i QGIS först. Rutorna blir ett kartpaket, och i översikten syns ett rött rutnät som visar var det finns ortofoto.</p>
    <p><b>GPS i fält.</b> Tryck <b>◎</b> för att starta. Kartan följer då med när du går (knappen är helfylld), och en pil visar åt vilket håll du rör dig. Flyttar du kartan med fingret slutar den följa. Tryck ◎ igen för att följa igen, och en gång till för att stänga av. Rutan bredvid visar noggrannheten (grön under 5 m, gul upp till 15 m, röd sämre). Skärmen hålls vaken medan kartan följer dig. För att spara batteri pausas GPS:en när appen göms eller när du lämnar kartfliken, och den startar igen när du kommer tillbaka till kartan. Mobilens GPS ger oftast 3–10 m under trädkronor. För bättre noggrannhet går en extern GNSS-mottagare att para med telefonen.</p>
    <p><b>Teman, till exempel vid intrång.</b> KML-lager som vägrätt, tillfällig nyttjanderätt, mark som återgår och enskild väg blir egna lager. Det gäller både när de ligger i olika KML-filer och när de ligger i mappar i samma fil. Under ☰ tänder och släcker du varje lager med bocken, och färgen ändrar du med färgrutan. Färger från KML-filen används om de finns. Lagren följer med i Skicka objekt + karta och syns i PDF-utskriften med teckenförklaring (släckta lager kommer inte med).</p>

@@ -59,3 +59,5 @@ body.kartlage main{max-width:none;padding:0}
 
 .klas{border:2px solid #c99a2e;border-radius:12px;padding:4px 12px 12px;margin:14px 0;background:rgba(201,154,46,.08)}
 .klas h3{margin-top:8px}
+.kgoogle{position:absolute;left:8px;bottom:8px;z-index:800;background:rgba(255,255,255,.85);color:#333;font:11px/1.3 system-ui,sans-serif;padding:2px 6px;border-radius:4px;max-width:60%;pointer-events:none}
+.kgoogle b{color:#4285f4;font-weight:700;margin-right:6px}
