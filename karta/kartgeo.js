@@ -338,3 +338,12 @@ function inrePunkt(g){
 }
 const polysAvG = g => g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
 if (typeof module!=='undefined') Object.assign(module.exports, {inrePunkt});
+// Slår ihop angränsande ytor (gemensamma kanter tas bort). polys: [[ring,...],...]. Returnerar polygoner.
+function losUpp(polys){
+  if (polys.length<2) return polys;
+  const nk=p=>Math.round(p[0]*100)+','+Math.round(p[1]*100), kant=new Map();
+  polys.forEach(p=>p.forEach(r=>{ for(let i=1;i<r.length;i++){ const a=r[i-1], b=r[i], ka=nk(a), kb=nk(b); if(ka===kb) continue; const k=ka<kb?ka+'|'+kb:kb+'|'+ka; const e=kant.get(k); if(e) e.n++; else kant.set(k,{a,b,n:1}); } }));
+  const kvar=[...kant.values()].filter(e=>e.n===1).map(e=>[e.a,e.b]);
+  const ut=polygonisera(kvar, 0.01); return ut.length ? ut : polys;
+}
+if (typeof module!=='undefined') Object.assign(module.exports, {losUpp});
