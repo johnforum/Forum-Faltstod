@@ -380,10 +380,19 @@ function vInst(){
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><div id="bilder" class="mut">Läser…</div></section>
    <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
-   <p class="mut">Fältstöd v22 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v23 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
+
+// Ungskogskorrektion: 111 förväljs för huggningsklass R1 och R2 (kan ändras). Ett förvalt värde tas bort om klassen ändras igen.
+const UNGSKOG_FORVAL = {R1:'111', R2:'111'};
+function ungskogForval(a){
+  const f = UNGSKOG_FORVAL[a.hkl];
+  if (f && (String(a.ungskog||'').trim()==='' || a.ungskogAuto)) { a.ungskog=f; a.ungskogAuto=true; }
+  else if (!f && a.ungskogAuto) { a.ungskog=''; a.ungskogAuto=false; }
+  const el=document.getElementById('a-ungskog'); if (el) el.value=a.ungskog||'';
+}
 
 // ==== OBJEKTLISTA ====
 function vObjekt(){
@@ -771,7 +780,7 @@ document.addEventListener('input', e=>{
     if (t.dataset.o==='kommun' && t.value && !lanFor(S.objekt)){ const m=ALLA_KOMMUNER.find(x=>x[0]===t.value); if(m){ sattLan(m[1]); const ls=document.getElementById('o-lan'); if(ls) ls.innerHTML=lanOpt(S.objekt); const ks=document.getElementById('o-kommun'); if(ks) ks.innerHTML=kommunOpt(S.objekt); } }
     if (t.dataset.o==='bmNr'){ const el=document.getElementById('bmNr-tolk'); if(el) el.textContent=korningText(t.value); }
     if (t.dataset.o==='lanKod'){ const l=lanFor(S.objekt); if(l) S.objekt.lan=l[1]; } }
-  else if (t.dataset.a && a){ a[t.dataset.a]=t.value; if(t.dataset.a==='siArt' && a.siInd) a.siInd.art=''; if(t.dataset.a==='nr') $('#undertitel').textContent='Avdelning '+(t.value||'?'); if(t.dataset.rerender!==undefined){ spara(); return rita(); } uppdAvd(); }
+  else if (t.dataset.a && a){ a[t.dataset.a]=t.value; if(t.dataset.a==='siArt' && a.siInd) a.siInd.art=''; if(t.dataset.a==='hkl') ungskogForval(a); if(t.dataset.a==='ungskog') a.ungskogAuto=false; if(t.dataset.a==='nr') $('#undertitel').textContent='Avdelning '+(t.value||'?'); if(t.dataset.rerender!==undefined){ spara(); return rita(); } uppdAvd(); }
   else if (t.dataset.y && a){ const y=a.ytor[vy.yta]; if(t.dataset.art){ y[t.dataset.y]=y[t.dataset.y]||{}; y[t.dataset.y][t.dataset.art]=t.value.trim(); } else y[t.dataset.y]=t.value; uppdAvd(); }
   else if (t.dataset.si && a){ a.siInd=a.siInd||{};
     if (t.dataset.si==='art' && ((a.siInd.art||'')==='bjork') !== (t.value==='bjork')){ a.siInd.alder=''; a.siInd.h=''; const e1=document.getElementById('si-alder'), e2=document.getElementById('si-h'); if(e1) e1.value=''; if(e2) e2.value=''; }

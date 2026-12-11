@@ -35,3 +35,11 @@ body.kartlage main{max-width:none;padding:0}
 .kavdnr span.tomnr{background:#b3261e}
 .kkors.sok::after{content:'';position:absolute;left:50%;top:52%;width:calc(var(--r) * 2);height:calc(var(--r) * 2);border:1.5px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(0,0,0,.4);border-radius:50%;transform:translate(-50%,-50%)}
 .kinfo select{font-size:14px}
+
+.kavdnr span small{display:block;font:700 11px/1.1 system-ui;text-align:center;opacity:.95}
+.kfarg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin:4px 0 8px}.kfarg span{display:flex;align-items:center;gap:6px}.kfarg i{width:18px;height:14px;border:1px solid rgba(0,0,0,.35);border-radius:3px;display:inline-block}
+/* Avd-nr som i pcSKOG: gul text med mörk kant, huggningsklass under */
+.kavdnr span{background:none;border:0;box-shadow:none;padding:0;color:#ffe600;font:800 16px/1.1 system-ui;text-align:center;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 3px #000}
+.kavdnr span small{font:800 13px/1.1 system-ui}
+.kavdnr.vald span{background:#fff;color:#111;border:2px solid #f26b1d;border-radius:8px;padding:1px 6px;text-shadow:none}
+.kavdnr span.tomnr{background:#b3261e;color:#fff;border:2px solid #fff;border-radius:99px;padding:1px 8px;text-shadow:none}
