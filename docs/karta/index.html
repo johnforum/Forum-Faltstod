@@ -1775,7 +1775,7 @@ function vRes(){
     <div class="row"><button class="pri" data-act="bmZip">Alla BM-filer (zip)</button></div><p class="mut">Zip-filen innehåller D- och M-filerna (.00A och .00E) för körningen. Packa upp dem i BM-win:s datamapp, där körningarna ligger. Då visas körningen i BM-win under Välj körningsnummer. Använd ett körningsnummer som inte redan finns i BM-win.</p></section>
    ${typeof kartaResKort==='function'?kartaResKort():''}
    <section class="card noprint"><h2>Exportera</h2><div class="row">
-    <button class="pri" data-act="csvAvd">Avdelningar (CSV)</button><button data-act="csvYtor">Ytdata (CSV)</button><button data-act="skrivut">Skriv ut / PDF</button></div>
+    <button class="pri" data-act="csvAvd">Avdelningar (CSV)</button><button data-act="csvYtor">Ytdata (CSV)</button><button data-act="pdfRes">Skapa PDF</button></div>
     <p class="mut">CSV-filerna öppnas direkt i svenskt Excel (semikolon, decimalkomma).</p></section>`;
 }
 
@@ -1798,7 +1798,7 @@ function vInst(){
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><div id="bilder" class="mut">Läser…</div></section>
    <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
-   <p class="mut">Fältstöd v21 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v22 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
@@ -1875,7 +1875,7 @@ function vHjalp(){
    <li>Fyll i <b>körningsnummer</b> under Inställningar → BM-win, skrivet som i BM-win (till exempel 14-6-0002/00). Använd ett nummer som inte redan finns i BM-win. Länsbokstaven sätts av länet du valt.</li>
    <li>Tryck <b>Alla BM-filer (zip)</b> under Resultat → Till BM-win och skicka zip-filen till datorn, till exempel via e-post eller OneDrive.</li><li>Packa upp filerna i <b>BM-win:s datamapp</b>, samma mapp som dina andra körningar ligger i (filer som D1460001.00A). Då visas körningen i BM-win under <b>Välj körningsnummer</b>.</li>
    <li>Röda meddelanden ovanför knapparna visar vad som saknas, till exempel areal eller ålder.</li>
-   <li>CSV-filerna öppnas i Excel, och <b>Skriv ut / PDF</b> ger en utskrift av fältuppgifterna.</li></ol>`)}
+   <li>CSV-filerna öppnas i Excel, och <b>Skapa PDF</b> ger en PDF med fältuppgifterna som du kan skicka eller skriva ut. På iPhone öppnas delningsmenyn.</li></ol>`)}
   ${typeof kartaHjalp==='function'?kartaHjalp(st):''}
   ${st('Bra att veta',`
    <ul><li>Uppe till höger står <b>Sparat</b> och klockslag. Står det <b>EJ SPARAT!</b> ska du skicka en kopia direkt.</li>
@@ -1944,6 +1944,84 @@ function uppdSi(){
   ut.innerHTML = `<div class="big"><div><span class="v">${esc(kod)}</span> <span class="u">förslag (${fmt(r.si,1)} m vid ${r.ref} år, ${esc(fmt(h,1))} m vid ${esc(String(al))} år, ${r.kalla})</span></div></div>${varn.map(v=>`<p class="mut">${esc(v)}</p>`).join('')}
     <div class="row" style="margin-top:8px">${sammaSom?`<span class="mut">✓ ${esc(kod)} används${msi===''&&rr0.siAuto?' automatiskt':''}.</span>`:`<button class="pri" data-act="siAnvand" data-sival="${si}" data-siart="${r.kod}">Använd ${esc(kod)}${nuv!=null?' (ersätter '+esc(eff+nuv)+')':''}</button>`}</div>`;
 }
+
+// ==== PDF AV FÄLTUPPGIFTERNA ====
+// Egen enkel PDF-generator (Helvetica, A4 liggande). Fungerar utan nät och i hemskärmsappen på iPhone, där utskrift inte fungerar.
+const PDF_LOGGA = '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';
+const WINANSI = {'€':0x80,'‚':0x82,'„':0x84,'…':0x85,'–':0x96,'—':0x97,'‘':0x91,'’':0x92,'“':0x93,'”':0x94,'•':0x95};
+function pdfStr(t){ let o=''; for (const ch of String(t??'')){ let c=ch.charCodeAt(0); if (WINANSI[ch]) c=WINANSI[ch]; else if (c>255) c=63;
+  const x=String.fromCharCode(c); o += (x==='('||x===')'||x==='\\') ? '\\'+x : x; } return '('+o+')'; }
+function pdfBredd(t, size, fet){ let w=0; for (const ch of String(t??'')) w += /[0-9]/.test(ch)?0.556 : /[ ,.:;|!il1'\-]/.test(ch)?0.29 : /[A-ZÅÄÖ]/.test(ch)?0.68 : /[mwMW]/.test(ch)?0.85 : 0.54; return w*size*(fet?1.06:1); }
+function pdfRadbryt(t, size, max){ const ord=String(t||'').split(/\s+/).filter(Boolean), ut=[]; let r='';
+  for (const w of ord){ const f = r ? r+' '+w : w; if (pdfBredd(f,size) <= max) r=f; else { if (r) ut.push(r); r=w; } } if (r) ut.push(r); return ut; }
+function skapaPdf(){
+  const W=842, H=595, M=36, sidor=[]; let c=null, y=0;
+  const nySida = () => { c=[]; sidor.push(c); y=H-M; };
+  const text = (x, yy, t, size=9, fet=false, farg='0 0 0', hoger=false) => { if (t==null||t==='') return; const xx = hoger ? x - pdfBredd(t,size,fet) : x;
+    c.push(`BT ${farg} rg /${fet?'F2':'F1'} ${size} Tf ${xx.toFixed(1)} ${yy.toFixed(1)} Td ${pdfStr(t)} Tj ET`); };
+  const linje = (x1,y1,x2,y2,farg='0.75 0.78 0.74',b=0.5) => c.push(`${farg} RG ${b} w ${x1} ${y1} m ${x2} ${y2} l S`);
+  const ruta = (x,yy,w,h,farg) => c.push(`${farg} rg ${x} ${yy} ${w} ${h} re f`);
+  const o=S.objekt, rs=new Map(S.avd.map(a=>[a.id,res(a)])), skog=S.avd.filter(arSkog);
+  let areal={}, volTot=0, volArt={}, skogAreal=0;
+  for (const a of S.avd){ const ha=tal(a.areal)||0; areal[agNamn(a.agoslag)]=(areal[agNamn(a.agoslag)]||0)+ha; }
+  for (const a of skog){ const r=rs.get(a.id), ha=tal(a.areal)||0; skogAreal+=ha; if(r.tot){ volTot+=r.tot; for(const x of ARTER) if(r.andel[x]) volArt[x]=(volArt[x]||0)+r.tot*r.andel[x]/100; } }
+  const kol=[['Avd',34,0],['Areal ha',44,1],['Ägoslag',70,0],['Hkl',30,0],['SI',36,0],['Ålder',34,1],['m³sk/ha',44,1],['m³sk tot',48,1],['Trädslag %',62,0],['Dgv cm',38,1],['Höjd m',38,1],['Åtgärd / anmärkning',0,0]];
+  kol[kol.length-1][1] = W-2*M - kol.slice(0,-1).reduce((s,k)=>s+k[1],0);
+  const sidhuvud = forsta => {
+    ruta(0,H-58,W,58,'0 0.176 0.439'); c.push(`q 42 0 0 54 ${M} ${H-56} cm /Im1 Do Q`);
+    text(M+52, H-30, 'Fältuppgifter', 18, true, '1 1 1');
+    text(M+52, H-46, [o.fastighet, o.kommun, o.lan].filter(Boolean).join(', '), 10, false, '1 1 1');
+    text(W-M, H-30, o.faltarbete ? 'Fältarbete '+o.faltarbete : '', 9, false, '1 1 1', true);
+    text(W-M, H-44, o.varderare ? 'Värderare '+o.varderare : '', 9, false, '1 1 1', true);
+    y = H-58-22;
+    if (forsta){
+      text(M, y, fmt(volTot)+' m³sk virkesförråd', 14, true, '0 0.176 0.439');
+      text(M+230, y, (skogAreal?fmt(volTot/skogAreal):'–')+' m³sk/ha skogsmark', 14, true, '0.18 0.48 0.27'); y-=16;
+      text(M, y, ARTER.filter(x=>volArt[x]).map(x=>ARTNAMN[x]+' '+fmt(volArt[x])+' m³sk ('+fmt(100*volArt[x]/volTot)+' %)').join('   ·   '), 9); y-=13;
+      text(M, y, 'Areal: '+(Object.entries(areal).map(([k,v])=>k+' '+fmt(v,2)+' ha').join('  ·  ')||'–'), 9, false, '0.35 0.4 0.37'); y-=20;
+    }
+    ruta(M, y-5, W-2*M, 16, '0.92 0.94 0.97'); let x=M;
+    for (const [t,w,h] of kol){ text(h? x+w-4 : x+3, y, t, 8, true, '0 0.176 0.439', !!h); x+=w; } y -= 16;
+  };
+  nySida(); sidhuvud(true);
+  const avd=[...S.avd].sort((p,q)=>(parseInt(p.nr)||0)-(parseInt(q.nr)||0));
+  for (const a of avd){
+    const r=rs.get(a.id), sk=arSkog(a), arts=sk?arterMedData(r):[];
+    const anm=pdfRadbryt([a.anmKoder?'Kod '+a.anmKoder:'', a.atgard, a.anm].filter(Boolean).join('. '), 8.5, kol[11][1]-6);
+    const rader=Math.max(1, arts.length, anm.length), h=rader*11+5;
+    if (y-h < M+20){ nySida(); sidhuvud(false); }
+    const v=[ (a.nr||'')+(r.saknas?' !':''), fmt(tal(a.areal),2), agNamn(a.agoslag), sk?a.hkl||'':'', sk?siText(a,r):'', sk?fmt(r.alder):'', sk?fmt(r.volym):'', sk?fmt(r.tot):'' ];
+    let x=M; v.forEach((t,i)=>{ const [_,w,hg]=kol[i]; text(hg? x+w-4 : x+3, y, t==='–'?'':t, 9, i===0, '0 0 0', !!hg); x+=w; });
+    arts.forEach((art,j)=>{ let xx=x; const yy=y-j*11;
+      text(xx+3, yy, ARTNAMN[art]+' '+r.andel100[art], 9); xx+=kol[8][1];
+      text(xx+kol[9][1]-4, yy, fmt(r.diam[art]), 9, false,'0 0 0',true); xx+=kol[9][1];
+      text(xx+kol[10][1]-4, yy, fmt(r.hojd[art],1), 9, false,'0 0 0',true); });
+    anm.forEach((t,j)=>text(W-M-kol[11][1]+3, y-j*11, t, 8.5));
+    y -= h; linje(M, y+8, W-M, y+8);
+  }
+  if (!avd.length) { text(M, y, 'Inga avdelningar.', 10); y-=14; }
+  y -= 6; text(M, Math.max(y, M), '! = data saknas på någon yta. Volym = medel av ytor med volym. Dgv = volymvägd medeldiameter. SI med (förslag) i appen är beräknat från ythöjd och ålder.', 7.5, false, '0.35 0.4 0.37');
+  const datum=new Date().toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'});
+  sidor.forEach((sc,i)=>{ c=sc; text(W-M, 18, 'Fältstöd · '+datum+' · sida '+(i+1)+' av '+sidor.length, 7.5, false, '0.45 0.5 0.47', true); });
+  // Bygg PDF-filen
+  const bild = Uint8Array.from(atob(PDF_LOGGA), ch=>ch.charCodeAt(0));
+  const obj=[]; const add = s => { obj.push(s); return obj.length; };
+  const katalog=add(null), sidlista=add(null);
+  const f1=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const f2=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  const im=add({bild});
+  const kids=[];
+  for (const sc of sidor){ const strom=sc.join('\n'); const cs=add(`<< /Length ${strom.length} >>\nstream\n${strom}\nendstream`);
+    kids.push(add(`<< /Type /Page /Parent ${sidlista} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> /XObject << /Im1 ${im} 0 R >> >> /Contents ${cs} 0 R >>`)); }
+  obj[katalog-1]=`<< /Type /Catalog /Pages ${sidlista} 0 R >>`;
+  obj[sidlista-1]=`<< /Type /Pages /Kids [${kids.map(k=>k+' 0 R').join(' ')}] /Count ${kids.length} >>`;
+  const delar=[], off=[]; let len=0; const put = x => { const b = typeof x==='string' ? latin1(x) : x; delar.push(b); len+=b.length; };
+  put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj.forEach((o,i)=>{ off.push(len); if (o && o.bild){ put(`${i+1} 0 obj\n<< /Type /XObject /Subtype /Image /Width 125 /Height 160 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${o.bild.length} >>\nstream\n`); put(o.bild); put('\nendstream\nendobj\n'); } else put(`${i+1} 0 obj\n${o}\nendobj\n`); });
+  const xref=len; put(`xref\n0 ${obj.length+1}\n0000000000 65535 f \n`+off.map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${obj.length+1} /Root ${katalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return delar;
+}
+function pdfFaltuppgifter(){ try { return sparaFil(filnamn('faltuppgifter','pdf'), skapaPdf(), 'application/pdf'); } catch(e){ toast('PDF:en kunde inte skapas: '+e.message); } }
 
 // ==== EXPORT ====
 const csvTal = (v,d) => (v==null||v===''||isNaN(v)) ? '' : Number(v).toFixed(d).replace('.',',');
@@ -3194,6 +3272,7 @@ document.addEventListener('click', e=>{
     case 'csvAvd': return csvAvd();
     case 'csvYtor': return csvYtor();
     case 'skrivut': return window.print();
+    case 'pdfRes': return pdfFaltuppgifter();
     case 'backup': ladda(filnamn('sakerhetskopia','json'), kopiaText(), 'json').then(ok=>{ if(ok) kopiaKlar(); }); return;
     case 'dela': return delaKopia();
     case 'odLogin': return odToken(true);
