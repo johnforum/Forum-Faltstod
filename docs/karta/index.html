@@ -2278,9 +2278,40 @@ function osmUppd(){
   const pa=K.osmPa && navigator.onLine;
   if (pa && !K.osm){ const OL=OsmLager(); K.osm=new OL({zIndex:0, maxZoom:21, updateWhenIdle:true, keepBuffer:1, className:'kosm'}); }
   if (K.osm){ if (pa && !K.karta.hasLayer(K.osm)) K.osm.addTo(K.karta); else if (!pa && K.karta.hasLayer(K.osm)) K.karta.removeLayer(K.osm); }
-  let at=K.el.querySelector('.kattr'); if (pa){ if(!at){ at=document.createElement('div'); at.className='kattr'; at.innerHTML='© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragsgivare'; K.el.appendChild(at); } } else if (at) at.remove();
+  attrUppd();
 }
-window.addEventListener('online', ()=>{ if(K) osmUppd(); }); window.addEventListener('offline', ()=>{ if(K) osmUppd(); });
+function attrUppd(){
+  const delar=[]; if (K.osmPa && navigator.onLine) delar.push('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragsgivare');
+  if (navigator.onLine && K.wmsPa.length) delar.push('© Skogsstyrelsen');
+  let at=K.el.querySelector('.kattr'); if (delar.length){ if(!at){ at=document.createElement('div'); at.className='kattr'; K.el.appendChild(at); } at.innerHTML=delar.join(' · '); } else if (at) at.remove();
+}
+// Skogsstyrelsens öppna WMS-tjänster (CC0). Bara online, av som standard, inget hämtas när de är släckta.
+const SKS_WMS='https://geodpags.skogsstyrelsen.se/arcgis/services/Geodataportal/';
+const SKS_BILD='https://geodata.skogsstyrelsen.se/arcgis/services/Publikt/';
+// [id, namn, tjänst (MapServer i Geodataportal, eller full ImageServer-adress), stil (rasterfunktion), förklaring]
+const WMS_LAGER=[['avv','Avverkningsanmälningar','GeodataportalVisaAvverkningsanmalan'],['utf','Utförda avverkningar','GeodataportalVisaUtfordavverkning'],['nyck','Nyckelbiotoper','GeodataportalVisaNyckelbiotop'],['natv','Objekt med naturvärden','GeodataportalVisaNaturvarde'],['sump','Sumpskogar','GeodataportalVisaSumpskog'],
+  ['hojd','Trädhöjd (laser, 1 m-rutor)', SKS_BILD+'Tradhojd_3_2/ImageServer/WMSServer', 'SKS_Tradhojd_rod', 'grönt = låga träd, gult = medel, rött = höga'],
+  ['mhojd','Medelhöjd (skogliga grunddata)', SKS_BILD+'SkogligaGrunddata_3_1/ImageServer/WMSServer', 'Medelhojd_gulrod', 'grundytevägd medelhöjd: grönt = låg, rött = hög'],
+  ['vol','Volym (skogliga grunddata)', SKS_BILD+'SkogligaGrunddata_3_1/ImageServer/WMSServer', 'Volym_gron', 'm³sk/ha: ljust gult = lite, mörkgrönt = mycket']];
+const wmsAdress=t=>/^https:/.test(t)?t:SKS_WMS+t+'/MapServer/WMSServer';
+async function wmsLagerNamn(tjanst){
+  // Läs lagernamnen ur GetCapabilities en gång (sparas). Går det inte används lager 0.
+  const nyckel='faltstodkarta.wmsnamn.'+tjanst, sparat=localStorage.getItem(nyckel); if (sparat) return sparat;
+  try { const r=await fetch(wmsAdress(tjanst)+'?request=GetCapabilities&service=WMS&version=1.1.1'); const x=new DOMParser().parseFromString(await r.text(),'text/xml');
+    const namn=[...x.getElementsByTagName('Layer')].filter(l=>!l.getElementsByTagName('Layer').length).map(l=>{ const n=[...l.children].find(c=>c.tagName==='Name'); return n&&n.textContent.trim(); }).filter(Boolean);
+    if (namn.length){ localStorage.setItem(nyckel, namn.join(',')); return namn.join(','); } } catch(e){}
+  return '0';
+}
+async function wmsUppd(){
+  const pa=navigator.onLine; K.wmsLager=K.wmsLager||{};
+  for (const [id,,tjanst,stil] of WMS_LAGER){ const ska=pa && K.wmsPa.includes(id); let l=K.wmsLager[id];
+    if (ska && !l){ let layers=await wmsLagerNamn(tjanst); if (stil) layers=layers.split(',')[0]; if (!K.wmsPa.includes(id)) continue;
+      l=K.wmsLager[id]=L.tileLayer.wms(wmsAdress(tjanst)+'?', {layers, styles:stil||'', format:'image/png', transparent:true, version:'1.1.1', tileSize:512, opacity:stil?0.6:0.8, zIndex:50, minZoom:7, maxZoom:21, updateWhenIdle:true, keepBuffer:0, className:'kwms'});
+      l._fel=0; l.on('tileerror', ()=>{ if(++l._fel===3) ktoast(WMS_LAGER.find(w=>w[0]===id)[1]+' kunde inte hämtas från Skogsstyrelsen just nu.'); }); l.on('tileload', ()=>{ l._fel=0; }); }
+    if (l){ if (ska && !K.karta.hasLayer(l)) l.addTo(K.karta); else if (!ska && K.karta.hasLayer(l)) K.karta.removeLayer(l); } }
+  attrUppd();
+}
+window.addEventListener('online', ()=>{ if(K){ osmUppd(); wmsUppd(); } }); window.addEventListener('offline', ()=>{ if(K){ osmUppd(); wmsUppd(); } });
 
 function kartaVisa(m){
   m.innerHTML='';
@@ -2304,7 +2335,7 @@ function kartaSkapa(m){
   const karta = L.map(el.querySelector('#kartan'), {crs:skapaCRS(), preferCanvas:true, renderer:rend, attributionControl:false, minZoom:0, maxZoom:21, zoomControl:!('ontouchstart' in window), center:[62,16], zoom:2});
   el.querySelector('#kartan').style.position='absolute';
   K = {el, karta, paket:[], lagerPaket:{}, avdGrupp:L.layerGroup().addTo(karta), ytGrupp:L.layerGroup().addTo(karta), etiketter:L.layerGroup().addTo(karta), ritGrupp:L.layerGroup().addTo(karta), gpsGrupp:L.layerGroup().addTo(karta),
-    lage:'normal', valdAvd:null, valdYta:null, valdLinje:null, ytor:null, hist:[], redHist:[], red:null, ltyp:+(localStorage.getItem('faltstodkarta.ltyp')||53), fyll:+(localStorage.getItem('faltstodkarta.fyll2')??0.4), bakgrund:localStorage.getItem('faltstodkarta.bakgrund'), osmPa:localStorage.getItem('faltstodkarta.osm')!=='0', rend, pts:[], gps:null, gpsWatch:null, folj:false, bekr:null, fastLage:localStorage.getItem('faltstodkarta.fast')||'normal', tryck:!pekskarm(), valtHorn:null, sikt:null, siktFast:null};
+    lage:'normal', valdAvd:null, valdYta:null, valdLinje:null, ytor:null, hist:[], redHist:[], red:null, ltyp:+(localStorage.getItem('faltstodkarta.ltyp')||53), fyll:+(localStorage.getItem('faltstodkarta.fyll2')??0.4), bakgrund:localStorage.getItem('faltstodkarta.bakgrund'), osmPa:localStorage.getItem('faltstodkarta.osm')!=='0', visaYtor:localStorage.getItem('faltstodkarta.ytor')!=='0', wmsPa:(()=>{ try{ return JSON.parse(localStorage.getItem('faltstodkarta.wms')||'[]'); }catch(e){ return []; } })(), rend, pts:[], gps:null, gpsWatch:null, folj:false, bekr:null, fastLage:localStorage.getItem('faltstodkarta.fast')||'normal', tryck:!pekskarm(), valtHorn:null, sikt:null, siktFast:null};
   try { const v=JSON.parse(localStorage.getItem('faltstod.kartvy')); if(v) karta.setView(v.c, v.z); } catch(e){}
   karta.on('zoomend', ()=>{ if (K.paket.some(p=>p.rutBoxar)) visaLagerPaket(); });
   karta.on('moveend', ()=>{ localStorage.setItem('faltstod.kartvy', JSON.stringify({c:karta.getCenter(), z:karta.getZoom()}));
@@ -2314,7 +2345,7 @@ function kartaSkapa(m){
   karta.on('move', ()=>{ if(K.lage==='rita'||K.lage==='andra') uppdSikte(); });
   karta.on('click', e=>{ if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && K.valdLinje){ K.valdLinje=null; ritaAvdLager(); ritaVerktyg(); } });
   karta.on('dragstart', ()=>{ if(K.folj){ K.folj=false; gpsKnapp(); vakenUppd(); } });
-  osmUppd();
+  osmUppd(); if (K.wmsPa.length) wmsUppd();
   laddaPaket().then(()=>{ if(!localStorage.getItem('faltstod.kartvy')) zoomaAllt(); });
   el.addEventListener('click', kartKlick);
   el.addEventListener('change', kartAndring);
@@ -2439,7 +2470,7 @@ function ritaAvdLager(){
     const pl=L.polyline(ll, {renderer:r, color: vald?'#fff':farg, weight: vald?w+2:w, opacity:0.95, interactive: K.lage==='redigera', dashArray: vald?null:streck, lineCap: streck==='2 5'?'round':'butt'});
     pl.on('click', e=>{ if(K.lage!=='redigera') return; L.DomEvent.stopPropagation(e); K.valdLinje=l.id; K.bekr=null; ritaAvdLager(); ritaVerktyg(); });
     pl.addTo(K.avdGrupp); });
-  S.avd.forEach(a=>(a.ytor||[]).forEach((y,i)=>{ if(!y.pos) return;
+  if (K.visaYtor) S.avd.forEach(a=>(a.ytor||[]).forEach((y,i)=>{ if(!y.pos) return;
       const mk=L.marker(tillLL([y.pos.e,y.pos.n]), {icon:L.divIcon({className:'kyta'+(K.valdAvd===a.id?' vald':''), html:String(i+1), iconSize:[26,26]}), keyboard:false});
       mk.on('click', e=>{ L.DomEvent.stopPropagation(e); if(K.lage!=='normal') return; vy={sida:'avd',avd:a.id,yta:i,bekr:null}; rita(); setTimeout(()=>{ const s=document.getElementById('steg-ytor'); if(s) window.scrollTo(0,s.getBoundingClientRect().top+window.scrollY-60); },50); });
       mk.addTo(K.ytGrupp); }));
@@ -2648,7 +2679,7 @@ function gpsStart(){
   K.gpsPaus=false; vakenUppd(); gpsKnapp(); gpsChip(); ritaVerktyg();
 }
 function gpsStopp(){ if(K.gpsWatch!=null) navigator.geolocation.clearWatch(K.gpsWatch); K.gpsWatch=null; K.gps=null; K.folj=false; K.gpsPaus=false; clearTimeout(K.gpsTimer);
-  K.gpsGrupp.clearLayers(); K.gpsLager=null; vakenAv(); gpsKnapp(); gpsChip(); ritaVerktyg(); }
+  K.gpsGrupp.clearLayers(); K.gpsLager=null; vakenUppd(); gpsKnapp(); gpsChip(); ritaVerktyg(); }
 function gpsFix(p){
   const forst=!K.gps, [e,n]=SWEREF.fram(p.coords.latitude,p.coords.longitude), acc=Math.round(p.coords.accuracy);
   // Kurs: från enheten om den rör sig, annars från förflyttningen sedan förra kursen
@@ -2662,7 +2693,7 @@ function gpsFix(p){
       cirkel:L.circle(ll,{radius:acc,color:'#1a73e8',weight:1,fillOpacity:0.1,interactive:false}).addTo(K.gpsGrupp),
       punkt:L.marker(ll,{interactive:false, keyboard:false, zIndexOffset:1000, icon:L.divIcon({className:'kgps', html:'<svg class="pil" viewBox="-20 -20 40 40" width="40" height="40"><path d="M0,-21 L6,-9 L-6,-9Z" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/></svg><b></b>', iconSize:[22,22]})}).addTo(K.gpsGrupp) }; }
   else { K.gpsLager.cirkel.setLatLng(ll).setRadius(acc); K.gpsLager.punkt.setLatLng(ll); }
-  const el=K.gpsLager.punkt.getElement(); if (el){ const pil=el.querySelector('.pil'); pil.style.display=kurs==null?'none':''; if(kurs!=null) pil.style.transform='rotate('+kurs+'deg)'; el.classList.remove('gammal'); }
+  const el=K.gpsLager.punkt.getElement(); if (el) el.classList.remove('gammal'); pilUppd();
   if (K.folj && vy.sida==='karta'){ const z=K.karta.getZoom(); if (forst && z<13) K.karta.setView(ll, 13); else { const pt=K.karta.latLngToContainerPoint(ll), c=K.karta.getSize().divideBy(2); if (pt.distanceTo(c)>4) K.karta.panTo(ll, {animate:true, duration:0.25}); } }
   gpsChip(); if (forst) ritaVerktyg();
   // Ingen timer som tickar hela tiden: bara en kontroll 11 s efter senaste position (blek punkt om inget nytt kommit).
@@ -2670,9 +2701,33 @@ function gpsFix(p){
   if (vy.sida!=='karta') gpsPausa(); // GPS:en behövs inte när kartan inte visas
 }
 // Spara batteri: GPS:en pausas när appen göms eller kartfliken lämnas, och startar igen när kartan visas.
-function gpsPausa(){ if (K.gpsWatch==null) return; navigator.geolocation.clearWatch(K.gpsWatch); K.gpsWatch=null; K.gpsPaus=true; clearTimeout(K.gpsTimer); vakenAv(); }
+function gpsPausa(){ if (K.gpsWatch==null) return; navigator.geolocation.clearWatch(K.gpsWatch); K.gpsWatch=null; K.gpsPaus=true; clearTimeout(K.gpsTimer); vakenUppd(); }
 function gpsAterupta(){ if (!K || !K.gpsPaus || document.visibilityState!=='visible' || vy.sida!=='karta') return; K.gpsPaus=false;
   K.gpsWatch = navigator.geolocation.watchPosition(gpsFix, err=>{ if(err.code!==1) gpsChip(); }, {enableHighAccuracy:true, maximumAge:0, timeout:20000}); vakenUppd(); gpsKnapp(); gpsChip(); }
+// Pilen vid GPS-punkten: kompassens riktning när den finns (även när man står still), annars riktningen man rör sig i.
+function pilUppd(){ const el=K.gpsLager&&K.gpsLager.punkt.getElement(); if(!el) return; const pil=el.querySelector('.pil');
+  const ko=K.kompass&&Date.now()-K.kompass.t<3000?K.kompass.r:null, r=ko!=null?ko:(K.gps&&K.gps.kurs);
+  pil.style.display=r==null?'none':''; if(r!=null) pil.style.transform='rotate('+r+'deg)'; el.classList.toggle('kompass', ko!=null); }
+// ---- Kompass ----
+// Kompassriktning (magnetisk) → kartans rutnätsriktning: r = k + m − c (Lantmäteriet), m = missvisning, c = meridiankonvergens.
+// Missvisningen är en anpassning till WMM2025 för Sverige år 2027 (fel under 0,2°). Konvergensen ≈ (λ−15°)·sin φ i SWEREF 99 TM.
+function missvisning(la,lo){ const a=la-62, b=lo-16; return 7.657+0.2259*a+0.417*b+0.0191*a*b; }
+function kompassLyssna(e){
+  let k=null; if (typeof e.webkitCompassHeading==='number' && e.webkitCompassHeading>=0) k=e.webkitCompassHeading; else if (e.absolute && e.alpha!=null) k=360-e.alpha;
+  if (k==null || !Number.isFinite(+k)) return;
+  const vinkel=(screen.orientation&&screen.orientation.angle)||window.orientation||0; k=(k+vinkel+360)%360;
+  let m=0, c=0; if (K.gps){ const [la,lo]=SWEREF.bak(K.gps.e,K.gps.n); m=missvisning(la,lo); c=(lo-15)*Math.sin(la*Math.PI/180); }
+  const r=(k+m-c+720)%360, nu=Date.now(), f=K.kompass;
+  // Högst fem uppdateringar per sekund, och bara när riktningen ändrats minst 2°.
+  if (f && nu-f.t<200 && Math.abs(((r-f.r+540)%360)-180)<2) return;
+  K.kompass={r,t:nu}; pilUppd();
+}
+async function kompassTillstand(){ // måste anropas från ett tryck (iPhone/iPad frågar om lov)
+  try { if (typeof DeviceOrientationEvent!=='undefined' && typeof DeviceOrientationEvent.requestPermission==='function' && !K.kompassOk){ K.kompassOk = (await DeviceOrientationEvent.requestPermission())==='granted'; } else K.kompassOk=true; } catch(e){ K.kompassOk=false; }
+  kompassUppd(); }
+function kompassUppd(){ const pa = K.kompassOk && K.gpsWatch!=null && K.folj;
+  if (pa && !K.kompassPa){ K.kompassHandel = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation'; window.addEventListener(K.kompassHandel, kompassLyssna); K.kompassPa=true; }
+  else if (!pa && K.kompassPa){ window.removeEventListener(K.kompassHandel, kompassLyssna); K.kompassPa=false; K.kompass=null; pilUppd(); } }
 function gpsKnapp(){ const b=K.el.querySelector('[data-k="gps"]'); if(!b) return; b.classList.toggle('on', K.gpsWatch!=null); b.classList.toggle('folj', K.gpsWatch!=null && K.folj);
   b.title = K.gpsWatch==null ? 'Starta GPS' : K.folj ? 'GPS följer dig (tryck för att stänga av)' : 'Följ min position igen'; }
 // Liten ruta under knapparna: noggrannhet och närmaste gräns
@@ -2687,7 +2742,7 @@ function gpsChip(){
 }
 // Håll skärmen vaken medan GPS:en är på (stöds i nyare Safari/Chrome)
 async function vakenPa(){ try { if ('wakeLock' in navigator && !K.vaken && document.visibilityState==='visible') { K.vaken=await navigator.wakeLock.request('screen'); K.vaken.addEventListener('release', ()=>{ K.vaken=null; }); } } catch(e){} }
-function vakenUppd(){ if (K.gpsWatch!=null && K.folj) vakenPa(); else vakenAv(); }
+function vakenUppd(){ if (K.gpsWatch!=null && K.folj) vakenPa(); else vakenAv(); kompassUppd(); }
 function vakenAv(){ try { if (K.vaken) K.vaken.release(); } catch(e){} K.vaken=null; }
 document.addEventListener('visibilitychange', ()=>{ if (!K) return; if (document.visibilityState==='hidden') gpsPausa(); else gpsAterupta(); });
 function gpsPunkt(){ // färsk position eller null
@@ -2701,7 +2756,7 @@ function kartKlick(e){
   const k=b.dataset.k, a=S.avd.find(x=>x.id===K.valdAvd), l=S.linjer&&S.linjer.find(x=>x.id===K.valdLinje);
   if (!['bekrLinje','bekrLosgor'].includes(k)) K.bekr=null;
   switch(k){
-    case 'gps': return gpsStart();
+    case 'gps': { const r=gpsStart(); if (K.gpsWatch!=null && K.kompassOk===undefined) kompassTillstand(); return r; }
     case 'lager': return visaPanel();
     case 'stangPanel': K.el.querySelector('.kpanel').hidden=true; return;
     case 'redigera': return borjaRedigera();
@@ -2785,6 +2840,8 @@ function kartKlick(e){
 }
 function kartAndring(e){
   const t=e.target;
+  if (t.dataset.kf==='visaYtor'){ K.visaYtor=t.checked; localStorage.setItem('faltstodkarta.ytor', t.checked?'1':'0'); return ritaAvdLager(); }
+  if (t.dataset.kf==='wms'){ const id=t.dataset.id; K.wmsPa=K.wmsPa.filter(x=>x!==id); if (t.checked) K.wmsPa.push(id); localStorage.setItem('faltstodkarta.wms', JSON.stringify(K.wmsPa)); if (t.checked && !navigator.onLine) ktoast('Lagret visas när du har nät.'); return wmsUppd(); }
   if (t.dataset.kf==='osm'){ K.osmPa=t.checked; localStorage.setItem('faltstodkarta.osm', t.checked?'1':'0'); return osmUppd(); }
   if (t.dataset.kf==='lagerVisa' || t.dataset.kf==='lagerFarg'){ const p=K.paket.find(x=>x.id===t.dataset.id), l=p&&p.lager[+t.dataset.i]; if(!l) return;
     if (t.dataset.kf==='lagerVisa'){ l.dold=!t.checked; kdb('paket','readwrite',st=>st.put(p)); visaLagerPaket(); ritaEtiketter(); return; }
@@ -2851,8 +2908,12 @@ async function visaPanel(){
    <label class="kfilknapp"><span>Välj filer…</span><input type="file" multiple data-kf="filer" hidden accept=".zip,.xml,.kml,.kmz,.tif,.tiff,.tfw,.jpg,.jpeg,.jgw,.png,.pgw,.wld,.shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json"></label>
    <h3>Ritverktyg</h3><div class="grid"><div><label for="k-fast">Vidhäftning (sökavstånd)</label><select id="k-fast" data-kf="fast">${[['av','Av'],['liten','Nära (6 px)'],['normal','Normalt (12 px)'],['stor','Långt (24 px)']].map(([v,t])=>`<option value="${v}" ${K.fastLage===v?'selected':''}>${t}</option>`).join('')}</select></div></div>
    <label class="row" style="margin:8px 0 0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="tryck" ${K.tryck?'checked':''} style="width:22px;min-height:22px"> Sätt punkter även genom att trycka direkt i kartan (bra med mus, mindre noggrant med finger)</label>
+   <h3>Provytor</h3><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="visaYtor" ${K.visaYtor?'checked':''} style="width:22px;min-height:22px"> Visa provytorna i kartan (${S.avd.reduce((t,a)=>t+(a.ytor||[]).filter(y=>y.pos).length,0)} med sparad position)</label>
+   <p class="mut" style="margin-top:4px">Positionerna finns kvar när de är släckta. I PDF-utskriften väljer du provytor separat (normalt av).</p>
    <h3>Översiktskarta</h3><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="osm" ${K.osmPa?'checked':''} style="width:22px;min-height:22px"> Visa OpenStreetMap under ortofotot när det finns nät</label>
    <p class="mut" style="margin-top:4px">Används för att hitta rätt och för att se var ortofotot finns. Den hämtas bara medan du tittar och sparas inte, så utan nät syns bara kartpaketen.</p>
+   <h3>Skogsstyrelsens lager</h3>${WMS_LAGER.map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
+   <p class="mut" style="margin-top:4px">Hämtas direkt från Skogsstyrelsen (öppna data) och bara när det finns nät. Släckta lager hämtar ingenting. De syns från översiktsnivå och inåt, men kommer inte med i PDF-utskriften.</p>
    ${utskriftPanel()}
    <h3>Färger på avdelningarna</h3><p class="mut" style="margin-top:0">Som i pcSKOG: efter huggningsklass för skogsmark och efter ägoslag för övrig mark. Knappen <b>Färg</b> i verktygsraden ändrar hur starka färgerna är.</p>${farglista()}
    <h3>Exportera</h3><p class="mut" style="margin-top:0">All export (pcSKOG-plan, shapefil, KML och BM-filer) finns under <button class="lank" data-go="res">Resultat</button>.</p>
@@ -3353,12 +3414,13 @@ function utskriftPanel(){
    <div><label for="ku-skala">Skala</label><select id="ku-skala" data-ku="skala"><option value="">Anpassa</option>${UTSKR_SKALOR.map(s=>`<option value="${s}" ${+v.skala===s?'selected':''}>1:${fmt(s,0)}</option>`).join('')}</select></div>
    <div><label for="ku-papper">Papper</label><select id="ku-papper" data-ku="papper">${Object.entries(PAPPER).map(([k,x])=>`<option value="${k}" ${v.papper===k?'selected':''}>${x[2]}</option>`).join('')}</select></div>
    <div><label for="ku-bg">Bakgrund</label><select id="ku-bg" data-ku="bg">${K.paket.filter(p=>p.rutor).map(p=>`<option value="${esc(p.id)}" ${(v.bg?v.bg===p.id:akt&&akt.id===p.id)?'selected':''}>${esc(p.namn)}</option>`).join('')}<option value="" ${v.bg===''?'selected':''}>Ingen</option></select></div></div>
+   <label class="row" style="margin:6px 0 0;color:var(--ink);font-size:16px"><input type="checkbox" data-ku="ytor" ${v.ytor?'checked':''} style="width:22px;min-height:22px"> Ta med provytor</label>
    <div class="row"><button class="pri" data-k="kartPdf">Skapa PDF</button></div>`;
 }
 function niceSkala(s){ return UTSKR_SKALOR.find(x=>x>=s) || Math.ceil(s/10000)*10000; }
 async function kartPdf(){
   const P=K.el.querySelector('.kpanel'), val=k=>(P.querySelector(`[data-ku="${k}"]`)||{}).value;
-  K.utskr={uts:val('uts'), skala:val('skala'), papper:val('papper')||'a4l', bg:val('bg')};
+  K.utskr={uts:val('uts'), skala:val('skala'), papper:val('papper')||'a4l', bg:val('bg'), ytor:!!(P.querySelector('[data-ku="ytor"]')||{}).checked};
   ktoast('Skapar PDF…'); await new Promise(r=>setTimeout(r,30));
   try { if(!K.ytor) aterskapaYtor(); const bytes=await ritaUtskrift(K.utskr); await sparaFil(filnamn('karta','pdf'), [bytes], 'application/pdf'); }
   catch(e){ ktoast('PDF:en kunde inte skapas: '+(e.message||e)); }
@@ -3404,13 +3466,13 @@ async function ritaUtskrift(o){
     g.setLineDash(d); g.lineCap=streck==='2 5'?'round':'butt'; g.strokeStyle=farg; g.lineWidth=w*lw; vag(l.c); g.stroke(); });
   g.setLineDash([]); g.lineCap='butt';
   // Provytor
-  S.avd.forEach(a=>(a.ytor||[]).forEach((y,i)=>{ if(!y.pos) return; const x=X(y.pos.e), yy=Y(y.pos.n), r=2.2*mm;
+  if (o.ytor) S.avd.forEach(a=>(a.ytor||[]).forEach((y,i)=>{ if(!y.pos) return; const x=X(y.pos.e), yy=Y(y.pos.n), r=2.2*mm;
     g.beginPath(); g.arc(x,yy,r,0,7); g.fillStyle='#fff'; g.fill(); g.lineWidth=0.4*mm; g.strokeStyle='#1f4d2b'; g.stroke();
     g.fillStyle='#1f4d2b'; g.font=`bold ${2.6*mm}px system-ui,sans-serif`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(String(i+1), x, yy+0.1*mm); }));
   // Etiketter: avd-ID och huggningsklass
   const text=(t,x,y,sz)=>{ g.font=`800 ${sz}px system-ui,sans-serif`; g.textAlign='center'; g.textBaseline='middle'; g.lineJoin='round'; g.lineWidth=sz*0.22; g.strokeStyle='#000'; g.strokeText(t,x,y); g.fillStyle='#ffe600'; g.fillText(t,x,y); };
-  S.avd.forEach(a=>{ if(!a.geom) return; const q=a.idPos||etikettPunkt(a.geom), x=X(q[0]), y=Y(q[1]); const sz=3.6*mm;
-    const hk=a.hkl&&!AG_FARG.some(f=>f[0].includes(String(a.agoslag)))?a.hkl:''; text(String(a.nr||'?'), x, hk?y-sz*0.5:y, sz); if(hk) text(hk, x, y+sz*0.6, sz*0.8); });
+  S.avd.forEach(a=>{ if(!a.geom) return; const q=a.idPos||etikettPunkt(a.geom), x=X(q[0]), y=Y(q[1]); const sz=4.8*mm;
+    const hk=a.hkl&&!AG_FARG.some(f=>f[0].includes(String(a.agoslag)))?a.hkl:''; text(String(a.nr||'?'), x, hk?y-sz*0.48:y, sz); if(hk) text(hk, x, y+sz*0.62, sz*0.82); });
   g.restore();
   g.strokeStyle='#222'; g.lineWidth=0.3*mm; g.strokeRect(mx,my,mw,mh);
   // Sidhuvud
@@ -3436,7 +3498,7 @@ async function ritaUtskrift(o){
       g.setLineDash(streck?streck.split(' ').map(v=>v*lw*1.3):[]); g.lineCap=streck==='2 5'?'round':'butt'; g.strokeStyle=farg; g.lineWidth=w*lw; g.beginPath(); g.moveTo(x,yy); g.lineTo(x+8*mm,yy); g.stroke(); g.setLineDash([]); g.lineCap='butt'; }, namn)); sy+=2*mm; }
   const teman=[]; K.paket.forEach(pk=>{ if(!pk.dold) (pk.lager||[]).forEach(l=>{ if(!l.iObjekt && !l.dold && l.roll==='tema') teman.push(l); }); });
   if (teman.length){ rub('Teman'); teman.forEach(l=>rad((x,y)=>{ if(l.typ==='linje'){ g.strokeStyle=l.farg; g.lineWidth=2.5*lw; g.beginPath(); g.moveTo(x,y+2*mm); g.lineTo(x+8*mm,y+2*mm); g.stroke(); return; } g.globalAlpha=0.35; g.fillStyle=l.farg; g.fillRect(x,y,8*mm,4*mm); g.globalAlpha=1; g.strokeStyle=l.farg; g.lineWidth=2*lw; g.strokeRect(x,y,8*mm,4*mm); }, l.namn.replace(/^.*\(KML\) – /,''))); sy+=2*mm; }
-  if (S.avd.some(a=>(a.ytor||[]).some(y=>y.pos))){ rad((x,y)=>{ g.beginPath(); g.arc(x+4*mm,y+2*mm,1.8*mm,0,7); g.fillStyle='#fff'; g.fill(); g.strokeStyle='#1f4d2b'; g.lineWidth=0.4*mm; g.stroke(); }, 'Provyta'); sy+=2*mm; }
+  if (o.ytor && S.avd.some(a=>(a.ytor||[]).some(y=>y.pos))){ rad((x,y)=>{ g.beginPath(); g.arc(x+4*mm,y+2*mm,1.8*mm,0,7); g.fillStyle='#fff'; g.fill(); g.strokeStyle='#1f4d2b'; g.lineWidth=0.4*mm; g.stroke(); }, 'Provyta'); sy+=2*mm; }
   // Skala, skalstock och norrpil längst ner i spalten
   let by=my+mh-30*mm; g.fillStyle='#111'; g.font=`700 ${3.4*mm}px system-ui,sans-serif`; g.fillText('Skala 1:'+fmt(skala,0)+' ('+PAPPER[o.papper||'a4l'][2].split(' ')[0]+')', sx, by); by+=5*mm;
   const stegM=[5000,2000,1000,500,250,200,100,50,25,20,10,5].find(s=>4*s/mpp<=SID-8*mm) || 5, stegPx=stegM/mpp;
@@ -3505,6 +3567,9 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <p><b>Ändra en linje.</b> I redigeringen trycker du på linjen. Byt linjetyp i listan, <b>Dela linje vid siktet</b>, <b>Ta bort linje</b> eller <b>Ändra brytpunkter</b>. Där trycker du på en brytpunkt (blir röd), flyttar kartan och trycker <b>Flytta hit</b>, eller puttar den med pilarna. Anslutande linjer följer med när en gemensam brytpunkt flyttas. Ytor och arealer räknas om direkt. <b>Ångra</b> finns i redigeringen, och appen sparar en version före varje redigering (Inställningar → Återställ tidigare version). Sökavståndet ställer du in under ☰ → Ritverktyg.</p>
    <p><b>Provytor.</b> Tryck ◎ för att visa din position. Stå på provytan och tryck <b>+ Provyta här</b>; en ny yta skapas i den avdelning du står i, med GPS-positionen. I ytformuläret kan du också trycka <b>Spara ytans GPS-position</b>.</p>
    <p><b>Flera bakgrundskartor.</b> Ortofoto och topografisk karta (GeoTIFF) läses in som var sitt kartpaket. Ge dem tydliga namn, till exempel Orto och Topo. När båda är ikryssade visas en i taget, och knappen <b>▦</b> på kartan växlar mellan dem. Gränser och linjer syns hela tiden. Båda följer med när du trycker Skicka objekt + karta.</p>
+   <p><b>Skogsstyrelsens lager.</b> Under ☰ → Skogsstyrelsens lager kan du tända avverkningsanmälningar, utförda avverkningar, nyckelbiotoper, objekt med naturvärden och sumpskogar, och dessutom trädhöjd från laserskanning samt medelhöjd och volym från skogliga grunddata. Höjd- och volymlagren visas som färgskalor (förklaringen står bredvid lagret). De ger en bild av skogen men ersätter inte mätningar i fält. Lagren hämtas direkt från Skogsstyrelsen och kräver nät. Alla är släckta från början, och ett släckt lager hämtar ingenting. Lagren följer inte med när du är utan nät och kommer inte med i PDF-utskriften. Klicka i Skogens karta på Skogsstyrelsens webbplats om du behöver detaljer om ett objekt.</p>
+   <p><b>Provytor i kartan.</b> När du sparar en provytas GPS-position blir den en numrerad punkt i kartan. Under ☰ → Provytor tänder och släcker du punkterna, så att kartan inte blir plottrig. Positionerna finns kvar och följer med i exporten. I PDF-utskriften är provytorna normalt avstängda, så att avdelningsnummer och huggningsklass syns tydligt. Kryssa i ”Ta med provytor” om du vill ha dem med.</p>
+   <p><b>Kompass.</b> När kartan följer dig visar pilen vid GPS-punkten åt vilket håll telefonen pekar, även när du står still. Riktningen är rättad för missvisning och kartans rutnät (SWEREF 99 TM), så pilen stämmer mot kartan. iPhone/iPad frågar en gång om appen får använda rörelse och orientering: svara Tillåt. Kompassen störs av metall och magneter (till exempel ett fodral med magnetlås) och behöver ibland kalibreras genom att telefonen vrids i en åtta.</p>
    <p><b>Översiktskarta och ortofoto i rutor.</b> När det finns nät visas OpenStreetMap som översiktskarta under ortofotot (stängs av under ☰). Den hämtas bara medan du tittar och finns inte utan nät. Ortofoto från Lantmäteriets STAC kan läsas in som många rutor (GeoTIFF) på en gång, utan att slås ihop i QGIS först. Rutorna blir ett kartpaket, och i översikten syns ett rött rutnät som visar var det finns ortofoto.</p>
    <p><b>GPS i fält.</b> Tryck <b>◎</b> för att starta. Kartan följer då med när du går (knappen är helfylld), och en pil visar åt vilket håll du rör dig. Flyttar du kartan med fingret slutar den följa. Tryck ◎ igen för att följa igen, och en gång till för att stänga av. Rutan bredvid visar noggrannheten (grön under 5 m, gul upp till 15 m, röd sämre). Skärmen hålls vaken medan kartan följer dig. För att spara batteri pausas GPS:en när appen göms eller när du lämnar kartfliken, och den startar igen när du kommer tillbaka till kartan. Mobilens GPS ger oftast 3–10 m under trädkronor. För bättre noggrannhet går en extern GNSS-mottagare att para med telefonen.</p>
    <p><b>Teman, till exempel vid intrång.</b> KML-lager som vägrätt, tillfällig nyttjanderätt, mark som återgår och enskild väg blir egna lager. Det gäller både när de ligger i olika KML-filer och när de ligger i mappar i samma fil. Under ☰ tänder och släcker du varje lager med bocken, och färgen ändrar du med färgrutan. Färger från KML-filen används om de finns. Lagren följer med i Skicka objekt + karta och syns i PDF-utskriften med teckenförklaring (släckta lager kommer inte med).</p>
