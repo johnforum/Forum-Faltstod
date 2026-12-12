@@ -2549,7 +2549,7 @@ function kartaSkapa(m){
     // Etiketterna ritas för en marginal runt skärmen, så små förflyttningar (t.ex. när kartan följer GPS:en) behöver ingen omritning.
     const v=K.etikettVy, sz=karta.getSize(); if (v && v.z===karta.getZoom() && karta.latLngToContainerPoint(v.c).distanceTo(sz.divideBy(2)) < Math.min(sz.x,sz.y)*0.25) return;
     ritaEtiketter(); });
-  karta.on('move', ()=>{ if(K.lage==='rita'||K.lage==='andra'||K.lage==='mat') uppdSikte(); if(K.lage==='mat') ritaMat(); });
+  karta.on('move', ()=>{ if(K.lage==='rita'||K.lage==='andra'||K.lage==='mat') uppdSikte(); if(K.lage==='mat') ritaMat(); if(K.lopande==='sikte') lopandeSikte(); });
   karta.on('click', e=>{ if(K.lage==='mat'){ matPunkt(fast(franLL(e.latlng))); return; } if(K.lage==='normal') jbbInfo(e.latlng); if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && K.valdLinje){ K.valdLinje=null; ritaAvdLager(); ritaVerktyg(); } });
   karta.on('dragstart', ()=>{ if(K.folj){ K.folj=false; gpsKnapp(); vakenUppd(); } });
   osmUppd(); if (K.wmsPa.length) wmsUppd(); if (K.visaFoton) ritaFotoLager();
@@ -2745,8 +2745,8 @@ function ritaVerktyg(){
   const fastText = K.siktFast ? `<span class="kfastok">● vidhäftar mot ${K.siktFast}</span>` : (K.fastLage==='av'?'<span class="mut">vidhäftning av</span>':'');
   if (K.lage==='rita'){
     const lg = linjeLangd(K.pts), sista = K.pts.length && K.sikt ? Math.hypot(K.sikt[0]-K.pts[K.pts.length-1][0], K.sikt[1]-K.pts[K.pts.length-1][1]) : null;
-    info.hidden=false; info.innerHTML = `<b>Ny linje</b> ${ltypVal('ltyp', K.ltyp)} · ${K.pts.length} brytpunkter${K.pts.length>1?' · '+fmt(lg,0)+' m':''}${sista!=null?' · '+fmt(sista,1)+' m från förra':''} ${fastText}<br><span class="mut">Flytta kartan så att siktet hamnar rätt och tryck <b>+ Punkt</b>.${K.tryck?' Du kan också klicka direkt i kartan.':''} Börja och sluta på en befintlig linje så bildas nya ytor.</span>`;
-    v.innerHTML = `<button class="pri kstor" data-k="korsPunkt">+ Punkt</button><button data-k="gpsPunkt">+ GPS-punkt</button><button data-k="raderaSista" ${K.pts.length?'':'disabled'}>Radera sista</button><button data-k="kastaOm" ${K.pts.length>1?'':'disabled'}>Kasta om</button><button data-k="rensaSkiss" ${K.pts.length?'':'disabled'}>Rensa skiss</button><button data-k="avbrytSkiss">Avbryt</button><button class="pri" data-k="linjeKlar" ${K.pts.length>=2?'':'disabled'}>Linje klar</button>`;
+    info.hidden=false; info.innerHTML = (K.lopande==='sikte'?'<div class="kfastok">● Löpande: dra i kartan så läggs punkter efter siktet. Zooma in för tätare punkter.</div>':K.lopande==='gps'?'<div class="kfastok">● GPS-spår: gå längs gränsen så läggs punkter automatiskt (vid noggrannhet bättre än 20 m).</div>':'')+`<b>Ny linje</b> ${ltypVal('ltyp', K.ltyp)} · ${K.pts.length} brytpunkter${K.pts.length>1?' · '+fmt(lg,0)+' m':''}${sista!=null?' · '+fmt(sista,1)+' m från förra':''} ${fastText}<br><span class="mut">Flytta kartan så att siktet hamnar rätt och tryck <b>+ Punkt</b>.${K.tryck?' Du kan också klicka direkt i kartan.':''} Börja och sluta på en befintlig linje så bildas nya ytor.</span>`;
+    v.innerHTML = `<button class="pri kstor" data-k="korsPunkt">+ Punkt</button><button data-k="gpsPunkt">+ GPS-punkt</button><button data-k="lopande" data-l="sikte" ${K.lopande==='sikte'?'class="pri"':''} title="Punkter läggs automatiskt när du drar i kartan">${K.lopande==='sikte'?'● Löpande på':'Löpande'}</button><button data-k="lopande" data-l="gps" ${K.lopande==='gps'?'class="pri"':''} title="Punkter läggs automatiskt när du går">${K.lopande==='gps'?'● GPS-spår på':'GPS-spår'}</button><button data-k="raderaSista" ${K.pts.length?'':'disabled'}>Radera sista</button><button data-k="kastaOm" ${K.pts.length>1?'':'disabled'}>Kasta om</button><button data-k="rensaSkiss" ${K.pts.length?'':'disabled'}>Rensa skiss</button><button data-k="avbrytSkiss">Avbryt</button><button class="pri" data-k="linjeKlar" ${K.pts.length>=2?'':'disabled'}>Linje klar</button>`;
     return;
   }
   if (K.lage==='mat'){ const m=K.mat;
@@ -2812,7 +2812,8 @@ function fastInfo(p){
   S.linjer.forEach(l=>{ if(K.red && l.id===K.red.id) return; if(nara(l.b||(l.b=geomBox({coordinates:l.c})))) kedja(l.c); });
   K.paket.forEach(pk=>{ if(!pk.dold) (pk.lager||[]).forEach(l=>!l.iObjekt && l.obj.forEach(o=>{ if(nara(o.b||(o.b=geomBox(o.g)))) kedjor(o.g, kedja); })); });
   if (K.lage==='rita' && K.pts.length>2) horn(K.pts[0]); // sluta mot första punkten
-  if (K.lage==='rita') K.pts.slice(0,-1).forEach((q,i)=>{ if(i) linje(K.pts[i-1],q); });
+  // Egen skiss: bara segment långt bak (inte de senaste 6), annars dras tätt satta punkter i en kurva tillbaka till förra segmentet.
+  if (K.lage==='rita') K.pts.slice(0,-6).forEach((q,i)=>{ if(i) linje(K.pts[i-1],q); });
   if (K.lage==='andra') K.red.v.forEach((q,i)=>{ if(i!==K.valtHorn) horn(q.p); });
   if (hp) return [hp.slice(), 'brytpunkt'];
   if (lp) return [lp.map(rund), 'linje'];
@@ -2852,12 +2853,23 @@ function uppdSikte(){
   ritaVerktyg();
 }
 function ritaPunkt(p){ const s=K.pts[K.pts.length-1]; if(s && Math.hypot(s[0]-p[0],s[1]-p[1])<0.01) return ktoast('Punkten ligger redan där.'); K.pts.push(p); visaRitning(); }
+// Löpande ritning: punkter läggs automatiskt när siktet flyttas (dra i kartan) eller när man går (GPS-spår).
+// Avstånd mellan punkterna: 10 skärmpixlar för siktet (tätare när man zoomar in), minst 2 m och bättre än noggrannheten för GPS.
+function lopandeSikte(){ if (K.lage!=='rita' || K.lopande!=='sikte') return; const p=K.sikt||franLL(K.karta.getCenter()), s=K.pts[K.pts.length-1];
+  if (!s){ K.pts.push(p); return visaRitning(); }
+  if (Math.hypot(p[0]-s[0],p[1]-s[1]) >= Math.max(0.1, 10*mPerPx())){ K.pts.push(p.map(rund)); visaRitningLatt(); } }
+function lopandeGps(g){ if (K.lage!=='rita' || K.lopande!=='gps' || !g) return; if (g.acc>20) return; const p=[rund(g.e),rund(g.n)], s=K.pts[K.pts.length-1];
+  if (!s || Math.hypot(p[0]-s[0],p[1]-s[1]) >= Math.max(2, g.acc*0.6)){ K.pts.push(p); visaRitning(); ritaVerktyg(); } }
+// Lättare omritning under löpande ritning: uppdatera bara linjen, och verktygsraden högst var 300:e ms.
+function visaRitningLatt(){ if (!K.ritLinjer){ return visaRitning(); } const ll=K.pts.map(tillLL); K.ritLinjer.forEach(l=>l.setLatLngs(ll));
+  clearTimeout(K.lopT); K.lopT=setTimeout(()=>{ visaRitning(); ritaVerktyg(); }, 300); }
 function visaRitning(){
   K.ritGrupp.clearLayers(); K.gummi=null; if(K.lage!=='rita') return uppdSikte();
   const ll=K.pts.map(tillLL), farg=ltyp(K.ltyp)[2];
-  if (ll.length>=2){ L.polyline(ll,{color:farg==='#111111'?'#fff':'#000',weight:6,opacity:0.7,interactive:false}).addTo(K.ritGrupp); L.polyline(ll,{color:farg,weight:3,interactive:false}).addTo(K.ritGrupp); }
+  K.ritLinjer=null;
+  if (ll.length>=2){ K.ritLinjer=[L.polyline(ll,{color:farg==='#111111'?'#fff':'#000',weight:6,opacity:0.7,interactive:false}).addTo(K.ritGrupp), L.polyline(ll,{color:farg,weight:3,interactive:false}).addTo(K.ritGrupp)]; }
   K.gummi=L.polyline([], {color:farg,weight:1.5,dashArray:'4 4',interactive:false}).addTo(K.ritGrupp);
-  ll.forEach((q,i)=>L.circleMarker(q,{radius:i===ll.length-1?6:4,color:'#000',weight:1,fillColor:i===0?'#fff':farg,fillOpacity:1,interactive:false}).addTo(K.ritGrupp));
+  ll.forEach((q,i)=>(ll.length<400 || i===0 || i===ll.length-1 || i%5===0) && L.circleMarker(q,{radius:i===ll.length-1?6:(ll.length>60?2.5:4),color:'#000',weight:1,fillColor:i===0?'#fff':farg,fillOpacity:1,interactive:false}).addTo(K.ritGrupp));
   uppdSikte();
 }
 // Ändra linje: brytpunkterna hålls som {p, o} där o är ursprungsläget (null för nya), så att anslutande linjer kan följa med.
@@ -2897,7 +2909,7 @@ function sparaAndring(){
   spara(); avslutaAndra(); ytorOm(); ritaAvdLager(); ritaVerktyg(); ktoast('Linjen är ändrad. Ytorna är omräknade.');
 }
 function avslutaAndra(){ K.lage='redigera'; K.red=null; K.valtHorn=null; K.redHist=[]; K.ritGrupp.clearLayers(); uppdSikte(); ritaAvdLager(); ritaVerktyg(); }
-function avslutaRitning(){ K.lage='redigera'; K.pts=[]; K.ritGrupp.clearLayers(); uppdSikte(); ritaAvdLager(); ritaVerktyg(); }
+function avslutaRitning(){ K.lopande=null; clearTimeout(K.lopT); K.lage='redigera'; K.pts=[]; K.ritGrupp.clearLayers(); uppdSikte(); ritaAvdLager(); ritaVerktyg(); }
 function stangRing(r){ const q=r.slice(); if(q[0][0]!==q[q.length-1][0]||q[0][1]!==q[q.length-1][1]) q.push(q[0].slice()); return q; }
 function normGeom(g){ const f=r=>stangRing(r); return g.type==='Polygon'?{type:'Polygon',coordinates:g.coordinates.map(f)}:{type:'MultiPolygon',coordinates:g.coordinates.map(p=>p.map(f))}; }
 function nyAvdelning(nr){
@@ -2920,6 +2932,7 @@ function gpsStart(){
 function gpsStopp(){ if(K.gpsWatch!=null) navigator.geolocation.clearWatch(K.gpsWatch); K.gpsWatch=null; K.gps=null; K.folj=false; K.gpsPaus=false; clearTimeout(K.gpsTimer);
   K.gpsGrupp.clearLayers(); K.gpsLager=null; vakenUppd(); gpsKnapp(); gpsChip(); ritaVerktyg(); }
 function gpsFix(p){
+  setTimeout(()=>{ if(K && K.lopande==='gps') lopandeGps(gpsPunkt()); }, 0);
   const forst=!K.gps, [e,n]=SWEREF.fram(p.coords.latitude,p.coords.longitude), acc=Math.round(p.coords.accuracy);
   // Kurs: från enheten om den rör sig, annars från förflyttningen sedan förra kursen
   let kurs=K.gps&&K.gps.kurs; const sp=p.coords.speed, hd=p.coords.heading;
@@ -3004,6 +3017,7 @@ function kartKlick(e){
     case 'avdTabell': vy={sida:'start',avd:null,yta:0,bekr:null}; return rita();
     case 'bakgrund': return bytBakgrund();
     case 'kartPdf': return kartPdf();
+    case 'lopande': { const l=b.dataset.l; K.lopande = K.lopande===l ? null : l; if (K.lopande==='gps'){ if(K.gpsWatch==null) gpsStart(); lopandeGps(gpsPunkt()); } if (K.lopande==='sikte') lopandeSikte(); return ritaVerktyg(); }
     case 'mat': K.lage='mat'; K.mat={typ:(K.mat&&K.mat.typ)||'avst', pts:[]}; K.valdAvd=null; K.valdYta=null; ritaAvdLager(); uppdSikte(); ritaVerktyg(); ritaMat(); return;
     case 'matPunkt': uppdSikte(); return matPunkt(K.sikt||franLL(K.karta.getCenter()));
     case 'matGps': { const g=gpsPunkt(); if(!g){ if(K.gpsWatch==null) gpsStart(); return ktoast('Väntar på GPS-position…'); } if(g.acc>30) ktoast('Osäker position (±'+g.acc+' m).'); return matPunkt([g.e,g.n]); }
@@ -3841,7 +3855,7 @@ function ritaRam(){
   const o=K.utskr, r=utskriftRam(o);
   K.ramLager=L.polygon(ramHorn(),{renderer:K.rend, interactive:false, color:'#e00000', weight:3, dashArray:'10 6', fill:true, fillOpacity:0.04, fillColor:'#e00000'}).addTo(K.karta);
   const st=(PAPPER[o.papper]||PAPPER.a4l);
-  bar.innerHTML=`<span>Röd ram = det som kommer med (${esc(st[2])}, 1:${fmt(r.skala,0)}). Flytta kartan för att flytta ramen.</span><div class="row" style="margin:6px 0 0"><button data-k="ramSkala" data-d="-1" aria-label="Mindre område">−</button><button data-k="ramSkala" data-d="1" aria-label="Större område">+</button><button data-k="ramVrid">${o.papper==='a4s'?'Liggande':'Stående'}</button><button class="pri" data-k="kartPdf">Skapa PDF</button><button data-k="ramInst">Ändra</button><button data-k="ramAv">✕</button></div>`;
+  bar.innerHTML=`<span>Röd ram = det som kommer med (${esc(st[2])}, 1:${fmt(r.skala,0)}). Flytta kartan för att flytta ramen.</span><div class="row" style="margin:6px 0 0"><button data-k="ramSkala" data-d="1" aria-label="Zooma ut: större område" ${r.skala>=UTSKR_SKALOR[UTSKR_SKALOR.length-1]?'disabled':''}>− <small>1:${fmt(UTSKR_SKALOR.find(x=>x>r.skala)||r.skala,0)}</small></button><button data-k="ramSkala" data-d="-1" aria-label="Zooma in: mindre område" ${r.skala<=UTSKR_SKALOR[0]?'disabled':''}>+ <small>1:${fmt([...UTSKR_SKALOR].reverse().find(x=>x<r.skala)||r.skala,0)}</small></button><button data-k="ramVrid">${o.papper==='a4s'?'Liggande':'Stående'}</button><button class="pri" data-k="kartPdf">Skapa PDF</button><button data-k="ramInst">Ändra</button><button data-k="ramAv">✕</button></div>`;
   bar.hidden=false;
 }
 function ramStart(){ // visa ramen: lås skala och mittpunkt, och lägg ramen mitt på skärmen
@@ -4001,6 +4015,7 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <li>Ortofotot måste vara i SWEREF 99 TM. Gränser får också vara i RT 90 2,5 gon V eller SWEREF 99 lokal zon; de räknas om. 0,5 m upplösning räcker oftast.</li></ul>
    <p><b>Flytta till iPad/iPhone.</b> Fyll i fastighet, län och kommun under <b>Avdelningar</b>. Tryck <b>Skicka objekt + karta</b> och skicka zip-filen till enheten (OneDrive, e-post eller AirDrop). På enheten: Karta → ☰ → Välj filer → välj zip-filen. Alla ikryssade kartpaket kommer med, även om ortofoto och gränser lästes in vid olika tillfällen. Objektet, linjerna, gränserna och ortofotot läses in på en gång och fungerar sedan utan nät.</p>
    <p><b>Avd-ID.</b> Tryck på en röd yta. Appen föreslår nästa lediga nummer; ändra med <b>−/+</b> eller skriv in det och tryck <b>Skapa avd</b>. Finns avdelningen redan i listan men utan yta, tryck <b>Koppla till befintlig</b>. Tryck på en avdelning för att byta nummer, öppna den, lägga en provyta, <b>Flytta avd-ID till siktet</b> (om ytan delats) eller <b>Ta bort avd-ID</b>.</p>
+   <p><b>Täta punkter och rundningar.</b> När du ritar en ny linje kan du trycka <b>Löpande</b>. Då läggs punkter automatiskt efter siktet medan du drar i kartan, ungefär var 10:e skärmpixel. Zoomar du in blir punkterna tätare och rundningarna mjukare. <b>GPS-spår</b> lägger punkter automatiskt när du går längs gränsen. Det fungerar bara när GPS-noggrannheten är bättre än 20 m. Tryck på knappen igen för att stänga av. Vidhäftningen drar inte längre nya punkter tillbaka mot de närmast föregående, så du kan sätta punkterna så tätt du vill även för hand.</p>
    <p><b>Redigera linjer.</b> Tryck <b>Redigera linjer</b> och sedan <b>Ny linje</b>, välj linjetyp i listan. Flytta kartan så att siktet <b>+</b> ligger rätt och tryck <b>+ Punkt</b> för varje brytpunkt; fingret skymmer då aldrig det du pekar på. Du kan också gå längs gränsen och trycka <b>+ GPS-punkt</b>. <b>Vidhäftning:</b> ringen runt siktet visar sökavståndet; när en befintlig linje eller brytpunkt är inom ringen visas en grön ring och punkten hamnar exakt på den. <b>Börja och sluta på en befintlig linje</b>, så delas ytan. Som i pcSKOG klipps avdelnings-, ägoslags- och fastighetslinjer av där de korsar andra gränslinjer, så att inga ändar sticker in i grannbeståndet; korsningen blir en gemensam brytpunkt. Väg och vattendrag klipps inte. Under ritningen finns <b>Radera sista</b>, <b>Kasta om</b> (fortsätt från början av linjen), <b>Rensa skiss</b> och <b>Linje klar</b>.</p>
    <p><b>Ändra en linje.</b> I redigeringen trycker du på linjen. Byt linjetyp i listan, <b>Dela linje vid siktet</b>, <b>Ta bort linje</b> eller <b>Ändra brytpunkter</b>. Där trycker du på en brytpunkt (blir röd), flyttar kartan och trycker <b>Flytta hit</b>, eller puttar den med pilarna. Anslutande linjer följer med när en gemensam brytpunkt flyttas. Ytor och arealer räknas om direkt. <b>Ångra</b> finns i redigeringen, och appen sparar en version före varje redigering (Inställningar → Återställ tidigare version). Sökavståndet ställer du in under ☰ → Ritverktyg.</p>
    <p><b>Provytor.</b> Tryck ◎ för att visa din position. Stå på provytan och tryck <b>+ Provyta här</b>; en ny yta skapas i den avdelning du står i, med GPS-positionen. I ytformuläret kan du också trycka <b>Spara ytans GPS-position</b>.</p>
@@ -4015,7 +4030,7 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <p><b>GPS i fält.</b> Tryck <b>◎</b> för att starta. Kartan följer då med när du går (knappen är helfylld), och en pil visar åt vilket håll du rör dig. Flyttar du kartan med fingret slutar den följa. Tryck ◎ igen för att följa igen, och en gång till för att stänga av. Rutan bredvid visar noggrannheten (grön under 5 m, gul upp till 15 m, röd sämre). Skärmen hålls vaken medan kartan följer dig. För att spara batteri pausas GPS:en när appen göms eller när du lämnar kartfliken, och den startar igen när du kommer tillbaka till kartan. Mobilens GPS ger oftast 3–10 m under trädkronor. För bättre noggrannhet går en extern GNSS-mottagare att para med telefonen.</p>
    <p><b>Teman, till exempel vid intrång.</b> KML-lager som vägrätt, tillfällig nyttjanderätt, mark som återgår och enskild väg blir egna lager. Det gäller både när de ligger i olika KML-filer och när de ligger i mappar i samma fil. Under ☰ tänder och släcker du varje lager med bocken, och färgen ändrar du med färgrutan. Färger från KML-filen används om de finns. Lagren följer med i Skicka objekt + karta och syns i PDF-utskriften med teckenförklaring (släckta lager kommer inte med).</p>
    <p><b>Mäta.</b> Tryck på <b>📏 Mät</b> under kartan. Välj Avstånd eller Area och lägg ut punkter genom att trycka i kartan, eller genom att flytta siktet och trycka + Punkt (eller + GPS-punkt). Siktet fäster mot linjer och hörn som när du ritar. Avstånd visas i meter, och över 1 000 m i km. Area visas i m², och över 10 000 m² i hektar med två decimaler. Omkretsen visas också. Mätningen sparas inte och påverkar inte avdelningarna.</p>
-   <p><b>Skriv ut karta (PDF).</b> Under ☰ → Skriv ut karta väljer du utsnitt (hela objektet eller det som syns på skärmen), skala, papper (A4 eller A3) och bakgrund (ortofoto, topografisk karta eller ingen). PDF:en får avdelningar i pcSKOG-färger med avd-ID och huggningsklass, linjer, provytor, teckenförklaring, skala, skalstock och norrpil. Med <b>Visa utskriftsram i kartan</b> ritas en röd ram som visar exakt vad som kommer med på pappret. Ramen ligger mitt på skärmen, så du flyttar den genom att flytta kartan. Med − och + ändrar du skalan (mindre eller större område), och knappen Stående/Liggande vrider pappret. Tryck Skapa PDF när ramen ligger rätt. Den skapas bara när du trycker Skapa PDF, så kartan går inte långsammare.</p>
+   <p><b>Skriv ut karta (PDF).</b> Under ☰ → Skriv ut karta väljer du utsnitt (hela objektet eller det som syns på skärmen), skala, papper (A4 eller A3) och bakgrund (ortofoto, topografisk karta eller ingen). PDF:en får avdelningar i pcSKOG-färger med avd-ID och huggningsklass, linjer, provytor, teckenförklaring, skala, skalstock och norrpil. Med <b>Visa utskriftsram i kartan</b> ritas en röd ram som visar exakt vad som kommer med på pappret. Ramen ligger mitt på skärmen, så du flyttar den genom att flytta kartan. Som vid zoom visar − ett större område och + ett mindre, med mer detaljer. Knapparna visar vilken skala du får, och knappen Stående/Liggande vrider pappret. Tryck Skapa PDF när ramen ligger rätt. Den skapas bara när du trycker Skapa PDF, så kartan går inte långsammare.</p>
    <p><b>Färger som i pcSKOG.</b> Skogsavdelningarna färgas efter huggningsklass (K röd/rosa, R blå, G grön, S grå) och övrig mark efter ägoslag (åker och bete gul, tomt orange, vatten turkos). Etiketten visar avd-ID och huggningsklass. Linjerna ritas som i pcSKOG: avdelningsgräns svart prickad, ägoslagsgräns svart heldragen, traktorväg svart streckad, bäck/dike mörkblå, fastighetsgräns orangeröd streckad och allmän väg orange. Knappen <b>Färg</b> ändrar hur starka färgerna är, och teckenförklaringen finns under ☰.</p>
    <p><b>Tillbaka till pcSKOG.</b> Under <b>Resultat → Till pcSKOG (karta)</b> → <b>pcSKOG-plan (Forestand)</b> får du en xml-fil med avdelningarna (avd-ID, areal, ägoslag, huggningsklass, SI, ålder, volym, trädslag med dgv), ytorna och alla linjer. Öppna den i pcSKOG med <b>Arkiv → Öppna pcSKOG arkiv</b> och välj att lägga till den som ny plan. Bara kartans linjer: <b>Shapefil</b> får du en zip med <b>pcskog_linjer</b> (alla linjer med kolumnen <b>LINJEKOD</b>), avdelningsytor med avd-ID och areal, och provytor, i SWEREF 99 TM. I pcSKOG: lägg till filen som tema, <b>Importera linjer</b> → <b>Tilldela efter kolumn</b> → LINJEKOD. KML och GeoJSON finns också. BM-filerna påverkas inte.</p>
    <p class="mut">Linjer, avd-ID och provytepositioner följer med i säkerhetskopian. Själva ortofotot gör det inte; spara kartpaketet på datorn så att du kan läsa in det igen.</p>`); }
