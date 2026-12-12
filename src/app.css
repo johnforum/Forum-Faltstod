@@ -84,3 +84,7 @@ header::after{content:'';position:absolute;left:0;right:0;bottom:-14px;height:14
 header .logga{height:44px;width:auto;flex:none;margin-right:2px}
 main{padding-top:24px}
 @media print{header::after{display:none}}
+
+/* ⓘ-knapp: förklarande texter visas vid tryck */
+.iknapp{float:right;width:28px;height:28px;min-height:28px!important;padding:0!important;border-radius:50%;border:1.5px solid currentColor!important;background:transparent!important;color:inherit!important;font:italic 700 15px/1 Georgia,'Times New Roman',serif!important;opacity:.85;margin:-2px 0 0 8px;box-shadow:none!important}
+.itext{display:none}.ivisa>.itext{display:block}

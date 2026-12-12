@@ -937,7 +937,7 @@ async function visaPanel(){
    <h3>Färger på avdelningarna</h3><p class="mut" style="margin-top:0">Som i pcSKOG: efter huggningsklass för skogsmark och efter ägoslag för övrig mark. Knappen <b>Färg</b> i verktygsraden ändrar hur starka färgerna är.</p>${farglista()}
    <h3>Exportera</h3><p class="mut" style="margin-top:0">All export (pcSKOG-plan, shapefil, KML och BM-filer) finns under <button class="lank" data-go="res">Resultat</button>.</p>
    <p class="mut">${est}</p>`;
-  ramaIn(p);
+  ramaIn(p); if (typeof infoIkoner==='function') infoIkoner(p);
   p.hidden=false;
 }
 

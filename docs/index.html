@@ -101,6 +101,10 @@ header .logga{height:44px;width:auto;flex:none;margin-right:2px}
 main{padding-top:24px}
 @media print{header::after{display:none}}
 
+/* ⓘ-knapp: förklarande texter visas vid tryck */
+.iknapp{float:right;width:28px;height:28px;min-height:28px!important;padding:0!important;border-radius:50%;border:1.5px solid currentColor!important;background:transparent!important;color:inherit!important;font:italic 700 15px/1 Georgia,'Times New Roman',serif!important;opacity:.85;margin:-2px 0 0 8px;box-shadow:none!important}
+.itext{display:none}.ivisa>.itext{display:block}
+
 </style>
 </head>
 <body>
@@ -572,7 +576,24 @@ function rita(){
   const nyckel = vy.sida+'|'+(vy.sida==='avd'?vy.avd:'');
   if (nyckel!==ritaNyckel && vy.sida!=='karta') window.scrollTo(0,0);
   ritaNyckel = nyckel;
+  if (vy.sida!=='hjalp' && vy.sida!=='karta') infoIkoner(m);
 }
+
+// Förklarande texter (p.mut längre än en rad) göms bakom en ⓘ-knapp i rutans rubrik. Statusrader (med id) visas alltid.
+const INFO_OPPNA = new Set();
+function infoIkoner(rot){
+  for (const box of rot.querySelectorAll('section.card, .ksek, .klas')){
+    const h = box.querySelector(':scope>h2, :scope>h3'); if (!h || h.querySelector('.iknapp')) continue;
+    const ps = [...box.querySelectorAll(':scope>p.mut')].filter(p=>!p.id && !p.querySelector('[id]') && p.textContent.trim().length>50);
+    if (!ps.length) continue;
+    ps.forEach(p=>p.classList.add('itext'));
+    const nyck = h.textContent.trim(); if (INFO_OPPNA.has(nyck)) box.classList.add('ivisa');
+    const b = document.createElement('button'); b.type='button'; b.className='iknapp'; b.textContent='i'; b.setAttribute('aria-label','Visa förklaring'); b.dataset.info=nyck;
+    h.appendChild(b);
+  }
+}
+document.addEventListener('click', e=>{ const b=e.target.closest && e.target.closest('.iknapp'); if(!b) return; e.preventDefault(); e.stopPropagation();
+  const box=b.closest('section.card, .ksek, .klas'); if(!box) return; const pa=box.classList.toggle('ivisa'); if(pa) INFO_OPPNA.add(b.dataset.info); else INFO_OPPNA.delete(b.dataset.info); }, true);
 
 function vStart(){
   const o=S.objekt;
@@ -716,12 +737,12 @@ function vInst(){
     <div><label for="o-kartunderlag">Kartunderlag</label><input id="o-kartunderlag" data-o="kartunderlag" value="${esc(S.objekt.kartunderlag)}"></div>
     <div><label for="o-forsamling">Församling</label><input id="o-forsamling" data-o="forsamling" value="${esc(S.objekt.forsamling)}"></div>
     <div><label for="o-vardtidp">Värderingstidpunkt</label><input id="o-vardtidp" type="date" data-o="vardtidp" value="${esc(S.objekt.vardtidp)}"></div></div></section>
-   <section class="card"><h2>Säkerhetskopia</h2><p class="mut" style="margin-top:-4px">Data sparas vid varje ändring på två ställen i enheten. Skyddad lagring: <b id="skyddad">${skyddad===true?'ja':skyddad===false?'nej (installera appen på hemskärmen)':'kontrolleras…'}</b>. Senaste kopia som lämnat enheten: <b>${S.senastKopia?esc(new Date(S.senastKopia).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'})):'ingen'}</b>.</p>
+   <section class="card"><h2>Säkerhetskopia</h2><p class="mut" style="margin-top:-4px">Data sparas vid varje ändring på två ställen i enheten. Kopian som lämnar enheten (Dela kopia) är det verkliga skyddet om telefonen tappas bort.</p><p class="mut">Skyddad lagring: <b id="skyddad">${skyddad===true?'ja':skyddad===false?'nej (installera appen på hemskärmen)':'kontrolleras…'}</b>. Senaste kopia som lämnat enheten: <b>${S.senastKopia?esc(new Date(S.senastKopia).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'})):'ingen'}</b>.</p>
    <div class="row"><button class="pri" data-act="dela">Dela kopia (e-post, OneDrive…)</button><button data-act="backup">Ladda ner kopia</button><label class="row" style="margin:0"><span style="display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1.5px solid var(--line);border-radius:8px;color:var(--ink);font-size:16px;cursor:pointer">Läs in säkerhetskopia</span><input type="file" accept=".json,application/json" data-act-file="import" hidden></label></div></section>
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><details class="fler" id="bilderDet"${bilderOppen?' open':''}><summary>Visa sparade versioner<span id="bilderAntal"></span></summary><div id="bilder" class="mut">Läser…</div></details></section>
    <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
-   <p class="mut">Fältstöd v24 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v25 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
@@ -1108,7 +1129,8 @@ async function odLadda(interaktiv){
 window.addEventListener('online', ()=>odSchema(2000));
 setInterval(()=>{ if((S.savedAt||0) > (S.odSenast||0)) odLadda(false); }, 5*60*1000);
 function odRuta(){
-  if (!OD_PA) return `<section class="card"><h2>OneDrive</h2><p class="mut" style="margin-top:-4px">Automatisk kopiering till OneDrive är inte aktiverad. Den slås på när config.js har fyllts i (kräver en appregistrering i Microsoft Entra ID).</p></section>`;
+  if (!OD_PA) return ''; // inte aktiverad: visa ingen ruta
+  if (false) return `<section class="card"><h2>OneDrive</h2><p class="mut" style="margin-top:-4px">Automatisk kopiering till OneDrive är inte aktiverad. Den slås på när config.js har fyllts i (kräver en appregistrering i Microsoft Entra ID).</p></section>`;
   return `<section class="card"><h2>OneDrive</h2><p class="mut" style="margin-top:-4px">När telefonen har nät kopieras allt automatiskt till din OneDrive, mappen <b>${esc(KONF.mapp||'Fältstöd säkerhetskopior')}</b>. En fil per objekt skrivs över med senaste läget, och en fil per dag sparas i undermappen historik.</p>
    <p>Status: <b id="odstatus" style="color:${od.fel?'var(--acc)':''}">${esc(od.text)}</b>${od.konto?`<br><span class="mut">Konto: ${esc(od.konto)}</span>`:''}</p>
    <div class="row">${od.behoverInlogg?'<button class="pri" data-act="odLogin">Logga in till OneDrive</button>':'<button class="pri" data-act="odNu">Kopiera till OneDrive nu</button>'}</div></section>`;
