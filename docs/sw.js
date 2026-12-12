@@ -1,5 +1,5 @@
 // Cachar appen så att den fungerar utan nät. Höj VERSION vid varje uppdatering.
-const VERSION = 'faltstod-v26';
+const VERSION = 'faltstod-v28';
 const FILER = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './config.js', './msal-browser.min.js'];
 // Extrafiler som cachas om de finns. Saknas en av dem stoppas inte uppdateringen.
 const EXTRA = ['./instruktion.pdf'];

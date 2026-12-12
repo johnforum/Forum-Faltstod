@@ -1,5 +1,5 @@
 // Kartversionen (docs/karta/). Egen cache med prefixet faltstodkarta-, rör aldrig huvudappens cache. Höj VERSION vid varje uppdatering.
-const VERSION = 'faltstodkarta-v64';
+const VERSION = 'faltstodkarta-v71';
 const FILER = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './config.js', './msal-browser.min.js'];
 // Extrafiler som cachas om de finns. Saknas en av dem stoppas inte uppdateringen.
 const EXTRA = ['./instruktion.pdf', './geotiff.min.js', './sql-wasm.js', './sql-wasm.wasm'];

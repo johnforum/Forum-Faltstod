@@ -328,7 +328,7 @@ function kartaSkapa(m){
     const v=K.etikettVy, sz=karta.getSize(); if (v && v.z===karta.getZoom() && karta.latLngToContainerPoint(v.c).distanceTo(sz.divideBy(2)) < Math.min(sz.x,sz.y)*0.25) return;
     ritaEtiketter(); });
   karta.on('move', ()=>{ if(K.lage==='rita'||K.lage==='andra'||K.lage==='mat') uppdSikte(); if(K.lage==='mat') ritaMat(); if(K.lopande==='sikte') lopandeSikte(); });
-  karta.on('click', e=>{ if(K.lage==='mat'){ matPunkt(fast(franLL(e.latlng))); return; } if(K.lage==='normal'){ jbbInfo(e.latlng); sksInfo(e.latlng); } if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && (K.valdLinje||K.valdText)){ K.valdLinje=null; textKlar(); ritaAvdLager(); ritaEtiketter(); ritaVerktyg(); } });
+  karta.on('click', e=>{ if(K.lage==='mat'){ matPunkt(fast(franLL(e.latlng))); return; } if(K.lage==='normal'){ jbbInfo(e.latlng); sksInfo(e.latlng); } if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && K.valdPkYta && !K.valdLinje && !K.valdText && vaxlaSkifte(franLL(e.latlng))){ } else if(K.lage==='redigera' && (K.valdLinje||K.valdText||K.valdPkYta)){ K.valdLinje=null; textKlar(); valjPkYta(null); ritaAvdLager(); ritaEtiketter(); ritaVerktyg(); } else if(K.lage==='redigera'){ valjPkYta(pkYtaVid(franLL(e.latlng))); ritaVerktyg(); } });
   karta.on('dragstart', ()=>{ if(K.folj){ K.folj=false; gpsKnapp(); vakenUppd(); } });
   osmUppd(); if (K.wmsPa.length) wmsUppd(); if (K.visaFoton) ritaFotoLager();
   { const pn=el.querySelector('.kpanel'), kn=el.querySelector('[data-k="lager"]');
@@ -337,6 +337,7 @@ function kartaSkapa(m){
   laddaPaket().then(()=>{ if(!localStorage.getItem('faltstod.kartvy')) zoomaAllt(); });
   el.addEventListener('click', kartKlick);
   el.addEventListener('change', kartAndring);
+  el.addEventListener('toggle', e=>{ const id=e.target&&e.target.id; if(id==='paketDet') K.paketOppen=e.target.open; else if(id==='sksDet'||id==='sjvDet'){ K.detOppen=K.detOppen||{}; K.detOppen[id]=e.target.open; } }, true);
   el.addEventListener('input', e=>{ if (e.target.dataset.kf==='textT'){ const x=(S.texter||[]).find(y=>y.id===K.valdText); if(x){ x.t=e.target.value.slice(0,80); clearTimeout(K.textT); K.textT=setTimeout(()=>{ spara(); ritaEtiketter(); }, 250); } } });
 }
 function zoomaAllt(){ const b=L.latLngBounds([]);
@@ -512,7 +513,7 @@ function borjaRedigera(){
   if (!K.bildTagen){ bild('Före kartredigering'); K.bildTagen=true; }
   K.lage='redigera'; K.valdAvd=null; K.valdYta=null; K.valdLinje=null; K.valdText=null; K.bekr=null; ritaAvdLager(); ritaEtiketter(); ritaVerktyg();
 }
-function slutaRedigera(){ textKlar(); K.lage='normal'; K.valdLinje=null; K.bildTagen=false; K.hist=[]; K.ritGrupp.clearLayers(); uppdSikte(); ritaAvdLager(); ritaEtiketter(); ritaVerktyg(); }
+function slutaRedigera(){ textKlar(); valjPkYta(null); K.lage='normal'; K.valdLinje=null; K.bildTagen=false; K.hist=[]; K.ritGrupp.clearLayers(); uppdSikte(); ritaAvdLager(); ritaEtiketter(); ritaVerktyg(); }
 // Linjeändar som inte sitter fast i någon annan linje ger ingen ny yta.
 // Ligger punkten på någon annan linje (ände, brytpunkt eller sträcka)?
 const arFast=(p, egenId)=>S.linjer.some(l=>l.id!==egenId && l.c.some((q,i)=>{ if(Math.hypot(q[0]-p[0],q[1]-p[1])<0.06) return true; if(!i) return false; const a=l.c[i-1], vx=q[0]-a[0], vy=q[1]-a[1], L2=vx*vx+vy*vy; if(!L2) return false; let t=((p[0]-a[0])*vx+(p[1]-a[1])*vy)/L2; if(t<0||t>1) return false; return Math.hypot(a[0]+t*vx-p[0],a[1]+t*vy-p[1])<0.06; }));
@@ -624,6 +625,9 @@ function ritaVerktyg(){
   if (K.lage==='redigera'){
     const l=S.linjer.find(x=>x.id===K.valdLinje); info.hidden=false;
     const tt=(S.texter||[]).find(x=>x.id===K.valdText);
+    if (K.valdPkYta && !l && !tt){ const y=K.valdPkYta, n=y.skiften.length, valda=y.skiften.filter(x=>x.pa), ha=valda.reduce((t,x)=>t+x.ha,0);
+      info.innerHTML=`<b>${esc(y.namn||'Yta i kartpaketet')}</b>${n>1?` · ${valda.length} av ${n} skiften valda`:''} · ${fmt(ha,2)} ha<br><span class="mut">${n>1?'Turkosa skiften kopieras. Tryck på ett skifte för att släcka eller tända det. ':''}Kopiera gränsen till objektet för att dela ytan i bestånd och sätta avd-ID. Bakgrundslagret ändras inte.</span>`;
+      v.innerHTML=`<button class="pri" data-k="kopieraPkYta" ${valda.length?'':'disabled'}>${n>1?`Kopiera ${valda.length} ${valda.length===1?'skifte':'skiften'}`:'Kopiera gränsen till objektet'}</button><button data-k="avmarkera">Avbryt</button>`; return; }
     if (tt){ const m=textM(tt.size), gr=Math.round(((tt.rot||0)*180/Math.PI)%360);
       info.innerHTML = `<div class="row" style="gap:6px;margin-bottom:4px"><label for="k-text" style="margin:0;color:var(--ink);font-weight:700">Text</label><input id="k-text" data-kf="textT" value="${esc(tt.t)}" placeholder="Skriv etikett" style="flex:1;min-width:120px;min-height:38px;padding:4px 8px"><select data-kf="textSize" aria-label="Storlek" style="min-height:38px;padding:4px 8px;width:auto">${Object.keys(TEXT_SIZE).map(k=>`<option value="${TEXT_SIZE[k]}" ${+k===m?'selected':''}>${k} m</option>`).join('')}</select></div><span class="mut">Storleken är i meter i terrängen, som i pcSKOG. Vridning ${gr}°. <b>Flytta hit</b> flyttar texten till siktet.</span>`;
       v.innerHTML = `<button data-k="textRot" data-d="1" aria-label="Vrid moturs">↺ 15°</button><button data-k="textRot" data-d="-1" aria-label="Vrid medurs">↻ 15°</button><button data-k="textRot" data-d="0">Rak</button><button data-k="textHit">Flytta hit</button><button class="danger" data-k="textBort">Ta bort text</button><button class="pri" data-k="textKlar">Klar</button>`;
@@ -634,7 +638,7 @@ function ritaVerktyg(){
     } else {
       const utan=(K.ytor||[]).filter(y=>!y.avd).length;
       const bara=K.paket.some(pk=>(pk.lager||[]).some(l=>!l.iObjekt && ((l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv))));
-      info.innerHTML = (bara?`<div class="flag" style="margin-bottom:4px">Linjerna i kartpaketet är bara bakgrund och kan inte ändras. Tryck ☰ → <b>Lägg in linjer i objektet</b> först.</div>`:'') + `<b>Redigering</b> · ${S.linjer.length} linjer · ${(K.ytor||[]).length} ytor${utan?` · <span style="color:#b3261e;font-weight:700">${utan} utan avd-ID</span>`:''}<br><span class="mut">Tryck på en linje för att ändra den, eller rita en ny. Ytorna byggs om av linjerna automatiskt.</span>`;
+      info.innerHTML = (bara?`<div class="flag" style="margin-bottom:4px">Linjerna i kartpaketet är bara bakgrund och kan inte ändras. Tryck ☰ → <b>Lägg in linjer i objektet</b> först.</div>`:'') + `<b>Redigering</b> · ${S.linjer.length} linjer · ${(K.ytor||[]).length} ytor${utan?` · <span style="color:#b3261e;font-weight:700">${utan} utan avd-ID</span>`:''}<br><span class="mut">Tryck på en linje för att ändra den, eller rita en ny. Tryck på en fastighet i bakgrunden för att kopiera dess gräns. Ytorna byggs om av linjerna automatiskt.</span>`;
       v.innerHTML = `<button class="pri" data-k="nyLinje">Ny linje</button><button data-k="nyText" title="Egen kartetikett vid siktet">+ Text</button><button data-k="linjeAngra" ${K.hist.length?'':'disabled'}>Ångra</button><button class="pri" data-k="slutaRedigera">Klar</button>`;
     }
     return;
@@ -874,7 +878,7 @@ function kartKlick(e){
     case 'stangPanel': K.el.querySelector('.kpanel').hidden=true; return;
     case 'redigera': return borjaRedigera();
     case 'slutaRedigera': return slutaRedigera();
-    case 'avmarkera': K.valdAvd=null; K.valdYta=null; K.valdLinje=null; ritaAvdLager(); return ritaVerktyg();
+    case 'avmarkera': valjPkYta(null); K.valdAvd=null; K.valdYta=null; K.valdLinje=null; ritaAvdLager(); return ritaVerktyg();
     case 'avdTabell': vy={sida:'start',avd:null,yta:0,bekr:null}; return rita();
     case 'bakgrund': return bytBakgrund();
     case 'kartPdf': return kartPdf();
@@ -902,6 +906,7 @@ function kartKlick(e){
     case 'valjBakgrund': K.bakgrund=b.dataset.id; localStorage.setItem('faltstodkarta.bakgrund', K.bakgrund); visaLagerPaket(); return visaPanel();
     case 'fyllning': K.fyll = K.fyll===0?0.2 : K.fyll<0.3?0.4 : K.fyll<0.5?0.65 : 0; localStorage.setItem('faltstodkarta.fyll2', K.fyll); ritaAvdLager(); return ritaVerktyg();
     // Ny linje
+    case 'kopieraPkYta': return kopieraPkYta();
     case 'nyText': { uppdSikte(); const q=K.sikt||franLL(K.karta.getCenter()); S.texter=S.texter||[]; const x={id:linjeId(), t:'', e:Math.round(q[0]*100)/100, n:Math.round(q[1]*100)/100, size:40, rot:0}; S.texter.push(x); K.valdText=x.id; K.valdLinje=null; ritaAvdLager(); ritaEtiketter(); ritaVerktyg(); const i=K.el.querySelector('#k-text'); if(i) i.focus(); return; }
     case 'textRot': case 'textHit': case 'textBort': { const x=(S.texter||[]).find(y=>y.id===K.valdText); if(!x) return;
       if (k==='textRot'){ const d=+b.dataset.d; x.rot = d ? Math.round(((x.rot||0)+d*Math.PI/12)*1e4)/1e4 : 0; }
@@ -980,6 +985,22 @@ function kartKlick(e){
   }
 }
 // Avsluta textredigering: en text utan innehåll tas bort.
+// ---- Kopiera en yta ur kartpaketet (t.ex. fastighetsgräns från Lantmäteriet) till objektets linjer ----
+function pkYtaVid(p){ let bast=null, ba=Infinity;
+  K.paket.forEach(pk=>{ if(pk.dold) return; (pk.lager||[]).forEach(l=>{ if(l.iObjekt||l.dold||l.roll==='text'||l.typ!=='yta') return;
+    l.obj.forEach(o=>{ const b=o.b||(o.b=geomBox(o.g)); if(p[0]<b[0]||p[0]>b[2]||p[1]<b[1]||p[1]>b[3]) return; if(!iGeom(p,o.g)) return; const a=geomAreal(o.g); if(a<ba){ ba=a; bast={g:o.g, ha:a/10000, namn:l.etikett&&o.p?String(o.p[l.etikett]??''):'', lager:l.namn, avd:l.roll==='avd', l}; } }); }); });
+  // Fastighet med flera skiften: alla ytor i samma lager med samma beteckning.
+  if (bast){ const sk=bast.namn ? bast.l.obj.filter(o=>o.p && String(o.p[bast.l.etikett]??'')===bast.namn) : []; bast.skiften=(sk.length>1?sk.map(o=>o.g):[bast.g]).map(g=>({g, pa:true, ha:geomAreal(g)/10000})); }
+  return bast; }
+function valjPkYta(y){ K.valdPkYta=y; if(K.pkMark){ K.karta.removeLayer(K.pkMark); K.pkMark=null; }
+  if (y) K.pkMark=L.featureGroup(y.skiften.flatMap(sk=>polysAv(sk.g).map(pp=>L.polygon(pp.map(r=>r.map(tillLL)), sk.pa ? {renderer:K.rend, color:'#00e5ff', weight:4, dashArray:'8 6', fill:true, fillColor:'#00e5ff', fillOpacity:0.18, interactive:false} : {renderer:K.rend, color:'#888', weight:2, dashArray:'4 6', fill:false, interactive:false})))).addTo(K.karta); }
+function vaxlaSkifte(p){ const y=K.valdPkYta; if(!y || y.skiften.length<2) return false; const sk=y.skiften.find(x=>iGeom(p,x.g)); if(!sk) return false; sk.pa=!sk.pa; valjPkYta(y); ritaVerktyg(); return true; }
+function kopieraPkYta(){ const y=K.valdPkYta; if(!y) return; const valda=y.skiften.filter(x=>x.pa); if(!valda.length) return ktoast('Inget skifte är valt.'); linjeModell(); linjeHist();
+  const kod = y.avd ? 53 : 16;
+  const finns=new Set(S.linjer.map(l=>JSON.stringify(l.c)));
+  let nya=0; avdLinjer(valda.flatMap(x=>polysAv(x.g)), []).forEach(l=>{ const c=l.c.map(q=>q.map(rund)); const k=JSON.stringify(c), kr=JSON.stringify(c.slice().reverse()); if(finns.has(k)||finns.has(kr)) return; finns.add(k); S.linjer.push({id:linjeId(), kod, c}); nya++; });
+  valjPkYta(null); spara(); ytorOm(); ritaAvdLager(); ritaVerktyg();
+  ktoast(nya ? `Gränsen är kopierad (${nya} ${nya===1?'linje':'linjer'}, ${ltyp(kod)[1].toLowerCase()}). Rita nya linjer över ytan för att dela den i bestånd, och tryck på ytan för att ge den ett avd-ID.` : 'Gränsen finns redan i objektet.'); }
 function textKlar(){ if (K.valdText){ const n=(S.texter||[]).length; S.texter=(S.texter||[]).filter(x=>x.id!==K.valdText || String(x.t||'').trim()); if (S.texter.length!==n) spara(); } K.valdText=null; }
 function kartAndring(e){
   const t=e.target;
@@ -1052,11 +1073,11 @@ async function visaPanel(){
   const avdMed=S.avd.filter(a=>a.geom).length, ytMed=S.avd.reduce((s,a)=>s+(a.ytor||[]).filter(y=>y.pos).length,0);
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Karta och lager</h2><button data-k="stangPanel">Stäng</button></div>
    <h3>Kartpaket i den här enheten</h3>
-   ${K.paket.length? K.paket.map(x=>{ const nAvd=(x.lager||[]).filter(l=>l.roll==='avd').reduce((s,l)=>s+l.obj.length,0), nLin=(x.lager||[]).filter(l=>!l.iObjekt && ((l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv)||l.roll==='text')).reduce((s,l)=>s+l.obj.length,0);
+   ${K.paket.length?`<details class="fler" id="paketDet"${K.paketOppen?' open':''}><summary>${K.paket.length} kartpaket (${K.paket.filter(x=>!x.dold).length} visas) – tryck för att visa eller dölja listan</summary>`:''}${K.paket.length? K.paket.map(x=>{ const nAvd=(x.lager||[]).filter(l=>l.roll==='avd').reduce((s,l)=>s+l.obj.length,0), nLin=(x.lager||[]).filter(l=>!l.iObjekt && ((l.typ==='linje'&&(l.kod!=null||l.ytorAv))||(l.typ==='yta'&&l.ytorAv)||l.roll==='text')).reduce((s,l)=>s+l.obj.length,0);
      return `<div class="kpaket"><label class="row" style="margin:0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="visa" data-id="${esc(x.id)}" ${x.dold?'':'checked'} style="width:22px;min-height:22px"> <b>${esc(x.namn)}</b>${akt&&x.rutor?(akt.id===x.id?' <span class="mut">(visas som bakgrund)</span>':` <button class="lank" data-k="valjBakgrund" data-id="${esc(x.id)}">Visa som bakgrund</button>`):''}</label>
      <div class="mut">${x.rasterNamn?esc(x.rasterNamn)+': ':''}${x.rutor?x.rutor+' kartbilder, '+fmt(KART.RES0/Math.pow(2,x.maxZ),2)+' m/pixel':'Inget ortofoto'}${(x.lager||[]).map(l=>', '+esc(l.namn)+' ('+l.obj.length+')').join('')} · ${mb(x.storlek||0)}</div>
      ${(x.lager||[]).filter(l=>!l.iObjekt).length>1||(x.lager||[]).some(l=>l.roll==='tema'||l.roll==='text')?`<div class="klager">${(x.lager||[]).map((l,li)=>l.iObjekt?'':`<label class="row"><input type="checkbox" data-kf="lagerVisa" data-id="${esc(x.id)}" data-i="${li}" ${l.dold?'':'checked'}><input type="color" data-kf="lagerFarg" data-id="${esc(x.id)}" data-i="${li}" value="${esc(l.farg||'#ffffff')}" aria-label="Färg"> ${esc(l.namn.replace(/^.*\(KML\) – /,''))} <span class="mut">(${l.obj.length})</span></label>`).join('')}</div>`:''}
-     <div class="row" style="margin-top:6px"><button data-k="visaPaket" data-id="${esc(x.id)}">Visa</button>${nLin?`<button data-k="linjerFranPaket" data-id="${esc(x.id)}">Lägg in ${nLin} linjer i objektet</button>`:''}${nAvd?`<button data-k="avdFranPaket" data-id="${esc(x.id)}">Lägg in ${nAvd} avdelningsgränser</button>`:''}${K.bekr==='paket:'+x.id?`<button class="confirm" data-k="taBortPaket" data-id="${esc(x.id)}">Bekräfta: ta bort paketet</button>`:`<button class="danger" data-k="bekrPaket" data-id="${esc(x.id)}">Ta bort</button>`}</div></div>`; }).join('') : '<p class="mut">Inga kartpaket ännu.</p>'}
+     <div class="row" style="margin-top:6px"><button data-k="visaPaket" data-id="${esc(x.id)}">Visa</button>${nLin?`<button data-k="linjerFranPaket" data-id="${esc(x.id)}">Lägg in ${nLin} linjer i objektet</button>`:''}${nAvd?`<button data-k="avdFranPaket" data-id="${esc(x.id)}">Lägg in ${nAvd} avdelningsgränser</button>`:''}${K.bekr==='paket:'+x.id?`<button class="confirm" data-k="taBortPaket" data-id="${esc(x.id)}">Bekräfta: ta bort paketet</button>`:`<button class="danger" data-k="bekrPaket" data-id="${esc(x.id)}">Ta bort</button>`}</div></div>`; }).join('')+'</details>' : '<p class="mut">Inga kartpaket ännu.</p>'}
    ${K.paket.length?`<h3>Skicka till iPad/iPhone</h3><p class="mut" style="margin-top:0">Alla ikryssade kartpaket (${K.paket.filter(x=>!x.dold).length} st, t.ex. ortofoto och gränser) kommer med i samma fil.</p>
    <div class="row"><button class="pri" data-k="sparaPaket" data-obj="1">Skicka objekt + karta</button><button data-k="sparaPaket">Bara kartan</button></div>`:''}
    <h3>Läs in</h3>
@@ -1077,15 +1098,17 @@ async function visaPanel(){
    ${gNyckel()?`<p style="margin:0">Nyckel sparad (…${esc(gNyckel().slice(-4))}). Status: <b>${esc(K.webbBg==='google'?(K.gStatus||'startar'):'inte vald')}</b>. Hämtade rutor denna månad på den här enheten: <b>${gRutorManad()}</b>.</p><div class="row">${K.webbBg!=='google'?'<button data-k="gAktivera">Aktivera</button>':''}<button data-k="gGlom">Glöm nyckel</button></div>`
      :`<div><label for="g-nyckel">API-nyckel (Google Maps Platform)</label><input id="g-nyckel" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div class="row"><button data-k="gSpara">Spara och aktivera</button></div>`}
    <details><summary>Hjälp: så skaffar man en nyckel</summary><p class="mut">1. Logga in på Google Cloud Console och skapa ett projekt med fakturering. 2. Aktivera <b>Map Tiles API</b>. 3. Skapa en API-nyckel och begränsa den till webbplatsen <b>https://johnforum.github.io/*</b> (HTTP-hänvisare) och till Map Tiles API. 4. Sätt en budget och en kvot per dag så att kostnaden inte kan skena. Nyckeln kan vara gemensam för Forum eller personlig. Den sparas bara på den här enheten och följer inte med i export eller säkerhetskopia. Google tillåter inte att bilderna sparas för användning utan nät.</p></details></div>
-   <h3>Skogsstyrelsens lager</h3>${WMS_LAGER.filter(w=>!w[7]&&!w[6]).map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
-   <h3>Jordbruksverkets lager</h3>${WMS_LAGER.filter(w=>w[7]==='sjv').map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
-   <label class="row" style="margin:0 0 4px 28px;color:var(--ink);font-size:15px"><input type="checkbox" data-kf="jbbtext" ${K.jbbText!==false?'checked':''} style="width:22px;min-height:22px"> Visa ägoslaget som text på blocken <span class="mut" style="font-size:13px">(från skala ca 1:8 000)</span></label>
+   <h3>Skogsstyrelsens lager</h3>${(()=>{ const ids=WMS_LAGER.filter(w=>!w[7]).map(w=>w[0]), n=ids.filter(id=>K.wmsPa.includes(id)).length; return `<details class="fler" id="sksDet"${K.detOppen&&K.detOppen.sksDet?' open':''}><summary>${ids.length} lager${n?` · ${n} tänt`:''}</summary>`; })()}${WMS_LAGER.filter(w=>!w[7]&&!w[6]).map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
    <div class="klas"><h3>🔒 Kräver inloggning hos Skogsstyrelsen</h3>
    <p class="mut" style="margin-top:0">Skogliga grunddata. Lagren nedan fungerar bara med ett eget konto hos Skogsstyrelsen. Användarnamn och lösenord sparas bara på den här enheten och följer inte med i export eller säkerhetskopia.</p>
    ${WMS_LAGER.filter(w=>w[6]).map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
    ${sksInlogg()?`<p style="margin:8px 0 0">Inloggad som <b>${esc(sksInlogg().u)}</b>.</p><div class="row"><button data-k="sksGlom">Glöm inloggning</button></div>`:`<div class="grid" style="margin-top:8px"><div><label for="sks-u">Användarnamn</label><input id="sks-u" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div><label for="sks-p">Lösenord</label><input id="sks-p" type="password" autocomplete="off"></div></div><div class="row"><button data-k="sksSpara">Spara inloggning</button></div>`}</div>
-   <div class="row"><button data-k="sksTest">Testa lagren (Skogsstyrelsen och Jordbruksverket)</button></div><div class="ksksTest"></div>
    <p class="mut" style="margin-top:4px">Hämtas direkt från Skogsstyrelsen (öppna data) och bara när det finns nät. Släckta lager hämtar ingenting. De syns från översiktsnivå och inåt, men kommer inte med i PDF-utskriften.</p>
+   </details>
+   <h3>Jordbruksverkets lager</h3>${(()=>{ const ids=WMS_LAGER.filter(w=>w[7]==='sjv').map(w=>w[0]), n=ids.filter(id=>K.wmsPa.includes(id)).length; return `<details class="fler" id="sjvDet"${K.detOppen&&K.detOppen.sjvDet?' open':''}><summary>${ids.length} lager${n?` · ${n} tänt`:''}</summary>`; })()}${WMS_LAGER.filter(w=>w[7]==='sjv').map(([id,namn,,,forkl])=>`<label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="wms" data-id="${id}" ${K.wmsPa.includes(id)?'checked':''} style="width:22px;min-height:22px"> ${namn}${forkl?` <span class="mut" style="font-size:13px">(${forkl})</span>`:''}</label>`).join('')}
+   <label class="row" style="margin:0 0 4px 28px;color:var(--ink);font-size:15px"><input type="checkbox" data-kf="jbbtext" ${K.jbbText!==false?'checked':''} style="width:22px;min-height:22px"> Visa ägoslaget som text på blocken <span class="mut" style="font-size:13px">(från skala ca 1:8 000)</span></label>
+   </details>
+   <div class="row"><button data-k="sksTest">Testa lagren (Skogsstyrelsen och Jordbruksverket)</button></div><div class="ksksTest"></div>
    ${utskriftPanel()}
    <h3>Färger på avdelningarna</h3><p class="mut" style="margin-top:0">Som i pcSKOG: efter huggningsklass för skogsmark och efter ägoslag för övrig mark. Knappen <b>Färg</b> i verktygsraden ändrar hur starka färgerna är.</p>${farglista()}
    <h3>Exportera</h3><p class="mut" style="margin-top:0">All export (pcSKOG-plan, shapefil, KML och BM-filer) finns under <button class="lank" data-go="res">Resultat</button>.</p>
@@ -1393,7 +1416,7 @@ function bytObjekt(){
     ktoast('Objektet '+(S.objekt.fastighet||'')+' är inläst med '+S.avd.length+' avdelningar.'); });
 }
 // Anropas av appen när ett annat objekt öppnas.
-function kartaObjektBytt(){ if(!K) return; K.valdText=null; K.valdAvd=null; K.valdYta=null; K.valdLinje=null; K.ytor=null; K.hist=[]; K.bildTagen=false;
+function kartaObjektBytt(){ if(!K) return; K.valdText=null; if(K.pkMark) valjPkYta(null); K.valdAvd=null; K.valdYta=null; K.valdLinje=null; K.ytor=null; K.hist=[]; K.bildTagen=false;
   if (K.lage!=='normal'){ K.lage='normal'; K.pts=[]; K.red=null; K.ritGrupp.clearLayers(); }
   if (vy.sida==='karta'){ ritaAvdLager(); ritaVerktyg(); } }
 function avdFranPaket(id){
@@ -1912,6 +1935,7 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <p><b>Linjetyper.</b> Linjetyperna och deras utseende kommer från pcSKOG:s stilfil, med samma koder. De vanligaste ligger först i listan när du ritar (avdelning, ägoslag, fastighet, bäck/dike, traktorväg, normalväg, allmän väg och stig) och resten under Fler linjetyper. Koden följer med i KML och shape tillbaka till pcSKOG. Forestand-filen tar bara avdelning, ägoslag, fastighet, bäck/dike, traktorväg och normalväg, samt typer som redan fanns i en inläst Forestand-fil.</p>
    <p><b>Jordbruksblock med ägoslag som fil.</b> Jordbruksverkets server tillåter inte att appen läser ägoslagen direkt. Gör så här i QGIS: lägg till Jordbruksverkets WFS (https://epub.sjv.se/inspire/inspire/ows, lagret senaste_arslager_block), välj blocken runt objektet och spara dem som gpkg eller shape. Läs in filen i Förbered tillsammans med ortofotot. Har filen ett fält som heter ägoslag (agoslag) blir det etikett automatiskt, och texten visas på blocken även utan nät.</p>
    <p><b>Uppgifter i Skogsstyrelsens lager.</b> När till exempel Avverkningsanmälningar är tänt och du har nät kan du trycka i kartan för att se uppgifterna om anmälan, med datumet då den skickades in överst.</p>
+   <p><b>Utgå från fastighetsgränsen.</b> Har objektet ingen förtolkning: tryck <b>Redigera linjer</b> och sedan på fastigheten i bakgrunden (t.ex. Lantmäteriets fastighetsindelning). Tryck <b>Kopiera gränsen till objektet</b>. Gränsen blir fastighetslinjer i objektet, och ytan kan få avd-ID. Rita sedan avdelningslinjer tvärs över ytan. Linjerna fäster mot gränsen, och ytan delas i bestånd.</p>
    <p><b>Texter och egna kartetiketter.</b> Texter från pcSKOG (ett punktlager med fälten Label, Size och Rotation, som shapefil eller gpkg) visas med samma storlek i meter och samma vridning som i pcSKOG, med texten till höger om punkten. Med <b>Lägg in linjerna i objektet</b> följer texterna med in i objektet och kan ändras. Egna etiketter sätter du under <b>Redigera linjer → + Text</b>: texten hamnar vid siktet, och du väljer storlek (6–30 m), vrider 15° åt gången eller flyttar den. Tryck på en text i redigeringsläget för att ändra den. Texterna följer med i kartutskriften och i exporten som shapefilen pcskog_texter med fälten Label, Size och Rotation, så att de går att läsa in i pcSKOG igen.</p>
    <p><b>Täta punkter och rundningar.</b> När du ritar en ny linje kan du trycka <b>Löpande</b>. Då läggs punkter automatiskt efter siktet medan du drar i kartan, ungefär var 10:e skärmpixel. Zoomar du in blir punkterna tätare och rundningarna mjukare. <b>GPS-spår</b> lägger punkter automatiskt när du går längs gränsen. Det fungerar bara när GPS-noggrannheten är bättre än 20 m. Tryck på knappen igen för att stänga av. Vidhäftningen drar inte längre nya punkter tillbaka mot de närmast föregående, så du kan sätta punkterna så tätt du vill även för hand.</p>
    <p><b>Redigera linjer.</b> Tryck <b>Redigera linjer</b> och sedan <b>Ny linje</b>, välj linjetyp i listan. Flytta kartan så att siktet <b>+</b> ligger rätt och tryck <b>+ Punkt</b> för varje brytpunkt; fingret skymmer då aldrig det du pekar på. Du kan också gå längs gränsen och trycka <b>+ GPS-punkt</b>. <b>Vidhäftning:</b> ringen runt siktet visar sökavståndet; när en befintlig linje eller brytpunkt är inom ringen visas en grön ring och punkten hamnar exakt på den. <b>Börja och sluta på en befintlig linje</b>, så delas ytan. Som i pcSKOG klipps avdelnings-, ägoslags- och fastighetslinjer av där de korsar andra gränslinjer, så att inga ändar sticker in i grannbeståndet; korsningen blir en gemensam brytpunkt. Väg och vattendrag klipps inte. Under ritningen finns <b>Radera sista</b>, <b>Kasta om</b> (fortsätt från början av linjen), <b>Rensa skiss</b> och <b>Linje klar</b>.</p>

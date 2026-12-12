@@ -1,6 +1,20 @@
 {
 // ==== DATA ====
 const NYCKEL = 'faltstod.v1';
+// BM:s anmärkningskoder (registrerade anmärkningar i BM-win, lista från John 2026-12-12).
+const ANM_LISTA = `1 Naturvårdshänsyn|2 Naturreservat|3 Biotopskydd|4 Delvis naturv. hänsyn|5 Lämna kantzon mot sjö|6 Lämna kantzon mot myr|7 Lämna kantzon mot kärr|8 Lämna kantzon mot bäck|9 Bäckravin|10 Kulturminnesvård|11 Landskapsvård|12 "Sparbanksekar"|13 Hagmarksek|14 Fornminne|15 Torrträd|16 Betat|17 Bra kvalitet|18 Bergsbranter|19 Delvis|20 Försumpat|21 Bergbundet|22 Blockigt|23 Brant|24 Olikåldrigt|25 Glest|26 Gruppställt|27 Luckigt|28 Stor dim. spridning|29 Välslutet|30 Jämn dimension|31 Överslutet|32 Markberedning|33 Högläggning|34 Självföryngring|35 Enstaka ÖF|36 Röjning|37 Lövröjning|38 Röjningsgallring|39 Gallrat|40 Förstagallring|41 Gallring|42 Sistagallring|43 Slutavverkning|44 Slutavverkning, ställ ÖF|45 Skiktat|46 Asp över gran|47 Björk över gran|48 Granunderväxt|49 Markberett|50 Planterat|51 Dålig självföryngring|52 Bra självföryngring|53 Nyröjt|54 Nygallrat|55 Fröträdsställning|56 Rötskadat|57 Varierande bonitet|58 Alt. gallring|59 Alt. slutavverkning|60 Ledningsgata|61 Väg och tomtmark|62 Dålig kvalitet|63 Vatten|64 Strandimp.|65 Kärrimp.|66 Vät|67 Skärmställning|68 Hällmarker|69 Tallmosse|70 Alkärr|71 Ask|72 Alm|73 Björk|74 Bok|75 Contorta|76 Ek|77 Hasselunderväxt|78 Lind|79 Lönn|80 Lärk|81 Vildapel|82 Asp|100 Bete|101 Skogsbete|102 Åker|103 F d åker|104 F d inäga|105 Änge|106 Grustäkt|107 F d grustäkt|108 Kalkbrott|109 F d kalkbrott|110 Mycket|120 Nyckelbiotop|130 Hjälpplantering|140 Bergimpediment|141 Underröjt|142 Tomtmark|143 Hagtorn|144 Tekn. imp.|145 Väg|146 Dålig plantering, alt. betesmark|147 Toppbrott|148 Brandskadat|149 F d skog|150 Återväxtkontroll|151 Skvattrammosse|152 Ojämnt|153 Naturvärde|154 Ej godtagbar föryngring|155 Upplag för schaktmassor mm|156 Brant terräng|157 Äldre barkborreskador|158 Vindfällen|159 Avverkning fram till år 2035 tillåtet|160 Gårdsplan mm|161 Utgör AVD O enligt Svea skogs planeringsunderlag|162 Sitkagran|163 Lodvägg|164 Transformator|165 Damm`.split('|').map(x=>{ const i=x.indexOf(' '); return [x.slice(0,i), x.slice(i+1)]; });
+const ANM_NAMN = Object.fromEntries(ANM_LISTA);
+const ANM_SNABB = ['28','152','24','36'];
+const anmKoder = a => String(a.anmKoder||'').split(/[\s,;]+/).filter(Boolean);
+// Förslag från provytorna. Användaren bekräftar alltid själv.
+function anmForslag(a){ const ut=[], k=anmKoder(a), ys=(a.ytor||[]);
+  const d=[]; ys.forEach(y=>ARTER.forEach(x=>{ const g=num((y.ga||{})[x]), dd=num((y.d||{})[x]); if(g>0&&dd>0) d.push(dd); }));
+  if (d.length>=2){ const mn=Math.min(...d), mx=Math.max(...d); if (mx/mn>=1.8) ut.push(['28',`diametrar ${fmt(mn,0)}–${fmt(mx,0)} cm`]); }
+  const g=ys.map(y=>ARTER.reduce((t,x)=>t+num((y.ga||{})[x]),0)).filter(v=>v>0);
+  if (g.length>=3){ const m=g.reduce((t,v)=>t+v,0)/g.length, sd=Math.sqrt(g.reduce((t,v)=>t+(v-m)*(v-m),0)/(g.length-1)); if (sd/m>=0.35) ut.push(['152',`grundyta ${fmt(Math.min(...g),0)}–${fmt(Math.max(...g),0)} m²/ha mellan ytorna`]); }
+  const al=ys.map(y=>num(y.alder)).filter(v=>v>0);
+  if (al.length>=2 && Math.max(...al)-Math.min(...al)>=20) ut.push(['24',`ålder ${fmt(Math.min(...al),0)}–${fmt(Math.max(...al),0)} år`]);
+  return ut.filter(x=>!k.includes(x[0])); }
 const ANMKODER = '24 Olikåldrigt · 28 Stor dim. spridning · 36 Röjning · 152 Ojämnt · 163 Lodvägg · 164 Transformator · 165 Damm';
 const HKL = ['','K1','K11','K2','K21','R1','R11','R2','R21','G1','G2','S1','S2','S21','S3','E1','E2','E3'];
 // Beskrivningar enligt BM-win:s hjälpblankett R51.
@@ -279,7 +293,7 @@ function vAvd(){
   if (arSkog(a)) h += `
     <div><label for="a-hkl">Huggningsklass</label><select id="a-hkl" data-a="hkl">${HKL.map(k=>`<option value="${k}" ${k===a.hkl?'selected':''}>${k?esc(k+' – '+HKLTEXT[k]):''}</option>`).join('')}</select></div>`;
   if (typeof kartaAvdRad==='function') h += kartaAvdRad(a);
-  h += `</div><details class="fler" ${arSkog(a)?'':'open'}><summary>${arSkog(a)?'BM-uppgifter, åtgärd och anteckning':'Anmärkning och anteckning'}</summary><div class="grid">`;
+  h += `</div><details class="fler" id="bmDet" ${!arSkog(a)||bmOppen?'open':''}><summary>${arSkog(a)?'BM-uppgifter, åtgärd och anteckning':'Anmärkning och anteckning'}${(n=>n?` · <span style="color:#b26a00">${n} förslag på anm.-kod</span>`:'')(anmKoder(a).length<5?anmForslag(a).length:0)}</summary><div class="grid">`;
   if (arSkog(a)) h += `
     <div><label for="a-terrang">Avstånd terrängtr. (100 m)</label><input id="a-terrang" data-a="terrang" value="${esc(a.terrang)}" inputmode="numeric"></div>
     <div><label for="a-terrKostn">Kostnadsjust. terrängtr.</label><input id="a-terrKostn" data-a="terrKostn" value="${esc(a.terrKostn??'')}" inputmode="numeric"></div>
@@ -287,8 +301,13 @@ function vAvd(){
     <div><label for="a-ungskog">Ungskogskorr.</label><input id="a-ungskog" data-a="ungskog" value="${esc(a.ungskog)}" inputmode="numeric"></div>
     <div><label for="a-tidpAvv">Tidp. för avv. (år)</label><input id="a-tidpAvv" data-a="tidpAvv" value="${esc(a.tidpAvv)}" inputmode="numeric"></div>
     <div class="wide"><label for="a-atgard">Skogsvård / åtgärd (fritext)</label><input id="a-atgard" data-a="atgard" value="${esc(a.atgard)}" placeholder="t.ex. Röjning"></div>`;
-  h += `<div class="wide"><label for="a-anmKoder">Anmärkningskoder till BM (högst 5, mellanslag emellan)</label><input id="a-anmKoder" data-a="anmKoder" value="${esc(a.anmKoder)}" inputmode="numeric" placeholder="t.ex. 28 152 24"><div class="mut" style="font-size:13px;margin-top:3px">${ANMKODER}</div></div>
-  <div class="wide"><label for="a-anm">Anteckning (fritext, följer inte med till BM)</label><input id="a-anm" data-a="anm" value="${esc(a.anm)}"></div></div></section>`;
+  { const kk=anmKoder(a), fs=anmForslag(a);
+  h += `<div class="wide"><label for="a-anmVal">Anmärkningskoder till BM (högst 5)</label>
+    <div class="row" style="gap:6px;margin:2px 0 6px">${kk.length?kk.map(k=>`<button data-act="anmTa" data-kod="${esc(k)}" title="Ta bort">${esc(k)} ${esc(ANM_NAMN[k]||'')} ✕</button>`).join(''):'<span class="mut">Inga koder valda.</span>'}</div>
+    ${fs.length&&kk.length<5?`<div class="anmforslag" style="margin-bottom:8px;padding:8px 10px;border:1.5px solid #d99a00;border-radius:10px"><b>Förslag från ytorna</b> <span class="mut" style="font-size:13px">(bekräfta genom att trycka)</span>${fs.map(([k,v])=>`<div style="margin-top:6px"><button class="pri" data-act="anmLagg" data-kod="${k}">+ ${k} ${esc(ANM_NAMN[k])}</button> <span class="mut" style="font-size:13px">${esc(v)}</span></div>`).join('')}</div>`:''}
+    ${kk.length<5?`<div class="row" style="gap:6px">${ANM_SNABB.filter(k=>!kk.includes(k)&&!fs.some(f=>f[0]===k)).map(k=>`<button data-act="anmLagg" data-kod="${k}">+ ${k} ${esc(ANM_NAMN[k])}</button>`).join('')}</div>
+    <select id="a-anmVal" data-anmval style="margin-top:6px"><option value="">Fler koder…</option>${ANM_LISTA.filter(([k])=>!kk.includes(k)).map(([k,n])=>`<option value="${k}">${k} ${esc(n)}</option>`).join('')}</select>`:'<p class="mut" style="margin:0">Max 5 koder. Ta bort en för att lägga till en annan.</p>'}</div>`; }
+  h += `<div class="wide"><label for="a-anm">Anteckning (fritext, följer inte med till BM)</label><input id="a-anm" data-a="anm" value="${esc(a.anm)}"></div></div></section>`;
   h = h.replace(/<\/div><\/section>$/,'</div></details></section>');
   if (!arSkog(a)) return h + `<p class="mut">Ingen provyteinventering för ägoslaget ${esc(agNamn(a.agoslag))}. Bara areal och anmärkning sparas.</p>` + avdKnappar();
   const m=a.man||{}, harMan=Object.values(m).some(v=>typeof v==='object'?Object.values(v).some(x=>x!==''):v!=='');
@@ -311,7 +330,7 @@ function vAvd(){
         + ['ga','h','d'].map(f=>`<td><input aria-label="${esc(ARTNAMN[art])} ${f}" data-y="${f}" data-art="${art}" value="${esc((y[f]||{})[art]??'')}" inputmode="decimal" enterkeyhint="next"></td>`).join('') + `</tr>`;
     }
     h += `</tbody></table></div><div class="grid" style="margin-top:10px">
-      <div><label for="y-si">SI (m)</label><input id="y-si" data-y="si" value="${esc(y.si)}" inputmode="decimal"></div>
+      ${String(y.si??'').trim()!==''?`<div><label for="y-si">SI (m, äldre värde på ytan)</label><input id="y-si" data-y="si" value="${esc(y.si)}" inputmode="decimal"></div>`:''}
       <div><label for="y-alder">Ålder (år)</label><input id="y-alder" data-y="alder" value="${esc(y.alder)}" inputmode="numeric"></div>
       <div><label for="y-mark">Markbeskrivning</label><input id="y-mark" data-y="mark" value="${esc(y.mark)}"></div>
       <div><label for="y-skv">Skogsvård</label><input id="y-skv" data-y="skv" value="${esc(y.skv)}"></div>
@@ -398,7 +417,7 @@ function vInst(){
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><details class="fler" id="bilderDet"${bilderOppen?' open':''}><summary>Visa sparade versioner<span id="bilderAntal"></span></summary><div id="bilder" class="mut">Läser…</div></details></section>
    <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
    <section class="card"><h2>Uppdatera appen</h2><p id="uppdStatus" class="mut" style="margin-top:-4px">Installerad version: <b id="uppdVer">…</b>. Tryck för att hämta den senaste versionen. Dina objekt och data ligger kvar i enheten.</p><div class="row"><button class="pri" data-act="uppdatera">Sök efter uppdatering</button></div></section>
-   <p class="mut">Fältstöd v26 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v28 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
 // ---- Uppdatera appen: jämför installerad version (cachens namn) med sw.js på servern ----
 const SW_PREFIX = location.pathname.includes('/karta/') ? 'faltstodkarta-v' : 'faltstod-v';
@@ -477,13 +496,13 @@ function vHjalp(){
    <li>Under <b>Inställningar</b>: välj formklass per trädslag, vilka trädslag som ska synas i formuläret och vilka som redovisas separat i BM. Ek och bok bör ofta redovisas separat.</li></ol>`)}
   ${st('3. Lägg upp avdelningar',`
    <ol><li>Tryck <b>+ Ny avdelning</b>. Fyll i avdelningsnummer, areal och ägoslag.</li>
-   <li>För skogsmark: välj huggningsklass och fyll i de BM-uppgifter du behöver (terrängtransport, kostnadsjusteringar, ungskogskorrektion, anmärkningskoder).</li>
+   <li>För skogsmark: välj huggningsklass och fyll i de BM-uppgifter du behöver (terrängtransport, kostnadsjusteringar, ungskogskorrektion, anmärkningskoder). Anmärkningskoder väljs med knappar eller ur listan <b>Fler koder</b> (högst 5). Appen föreslår 28 Stor dim. spridning, 152 Ojämnt och 24 Olikåldrigt när ytornas diametrar, grundytor eller åldrar skiljer mycket. Förslagen läggs bara till om du trycker på dem.</li>
    <li>För myr, berg, åker med mera räcker areal. Då visas inga provytor.</li>
    <li>Pilen <b>‹</b> uppe till vänster tar dig tillbaka till listan.</li></ol>`)}
   ${st('4. Mät provytor',`
    <ol><li>Fyll i per trädslag: <b>grundyta</b> (m²/ha från relaskopet), <b>höjd</b> (m) och <b>diameter</b> (cm).</li>
    <li>Tryck <b>Nästa ›</b> eller <b>+ Ny yta</b> för nästa provyta. Siffrorna överst visar vilken yta du står på, och du kan trycka på dem för att hoppa tillbaka.</li>
-   <li>Ålder och SI kan skrivas in på ytan. Avdelningen får medelvärdet av ytorna.</li>
+   <li>Ålder kan skrivas in på ytan. Avdelningen får medelvärdet av ytorna. SI sätts på beståndsnivå under <b>3. Ståndortsindex</b>: ett inskrivet värde där gäller, annars används förslaget från höjd och ålder.</li>
    <li>Sammanställningen (volym/ha, trädslagsandelar, Dgv, medelhöjd) räknas om direkt och visas under <b>4. Beståndet</b>. Knapparna <b>1 Avd · 2 Ytor · 3 SI · 4 Bestånd</b> högst upp tar dig direkt dit. <b>Data saknas</b> betyder att en yta har grundyta men saknar höjd eller diameter.</li>
    <li>Ungskog eller okulär skattning: öppna <b>Ange beståndsdata manuellt</b>. Det du skriver där ersätter de beräknade värdena.</li></ol>`)}
   ${st('5. Få förslag på ståndortsindex (SI)',`
@@ -736,7 +755,8 @@ function delaKopia(){
 }
 // Listan med versioner är ihopfälld som standard (rullgardin) så att man slipper skrolla förbi den.
 let bilderOppen=false;
-document.addEventListener('toggle', e=>{ if(e.target && e.target.id==='bilderDet') bilderOppen=e.target.open; }, true);
+let bmOppen=false;
+document.addEventListener('toggle', e=>{ if(e.target && e.target.id==='bilderDet') bilderOppen=e.target.open; if(e.target && e.target.id==='bmDet') bmOppen=e.target.open; }, true);
 function ritaBilder(){
   const el=document.getElementById('bilder'); if(!el) return;
   hamtaBilder().then(b=>{ if(!document.getElementById('bilder')) return;
@@ -837,6 +857,7 @@ document.addEventListener('input', e=>{
 });
 document.addEventListener('change', e=>{
   const t=e.target;
+  if (t.dataset.anmval!==undefined && t.value){ const a=getAvd(); if(a){ const kk=anmKoder(a); if(!kk.includes(t.value)&&kk.length<5){ kk.push(t.value); a.anmKoder=kk.join(' '); spara(); } rita(); } return; }
   if (t.dataset.actFile==='import' && t.files[0]){
     t.files[0].text().then(txt=>lasInKopia(JSON.parse(txt)))
       .catch(()=>toast('Filen kunde inte läsas som säkerhetskopia.'));
@@ -853,6 +874,7 @@ document.addEventListener('click', e=>{
   const a=getAvd(), act=b.dataset.act; if(!act) return;
   const tidigare = vy.bekr; vy.bekr=null;
   switch(act){
+    case 'anmLagg': case 'anmTa': { if(!a) return; let kk=anmKoder(a); const k=b.dataset.kod; if(act==='anmTa') kk=kk.filter(x=>x!==k); else if(!kk.includes(k)&&kk.length<5) kk.push(k); a.anmKoder=kk.join(' '); spara(); return rita(); }
     case 'uppdatera': return uppdateraApp(b);
     case 'tillbaka': vy.sida='start'; break;
     case 'nyAvd': { const nr = String(S.avd.reduce((m,x)=>Math.max(m,parseInt(x.nr)||0),0)+1);
