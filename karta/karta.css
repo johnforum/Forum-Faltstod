@@ -76,3 +76,7 @@ body.kartlage main{max-width:none;padding:0}
 .kpanel label.row{display:block;position:relative;padding-left:32px;min-height:26px;line-height:1.35}
 .kpanel label.row>input[type=checkbox]:first-child,.kpanel label.row>input[type=radio]:first-child{position:absolute;left:0;top:0;margin:0}
 .kpanel label.row>input[type=color]{vertical-align:middle;width:28px;height:22px;padding:0;margin:0 4px 0 0}
+
+/* Kartetiketter (pcSKOG-texter och egna): storlek i meter, vridning, texten till höger om punkten */
+.ktext{background:none;border:0}.ktext span{position:absolute;left:0;top:0;color:#000;font-weight:600;font-family:system-ui,sans-serif;line-height:1;white-space:nowrap;transform-origin:0 50%;padding-left:.15em;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff;pointer-events:none}
+.ktext.kred span{pointer-events:auto;cursor:pointer;outline:1px dashed rgba(0,0,0,.35)}.ktext.vald span{outline:2px solid #00e5ff;background:rgba(0,229,255,.15)}
