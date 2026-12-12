@@ -1695,7 +1695,7 @@ function rita(){
   if (vy.sida==='start') m.innerHTML = vStart();
   else if (vy.sida==='avd' && getAvd()) { m.innerHTML = vAvd(); uppdAvd(); }
   else if (vy.sida==='res') m.innerHTML = vRes();
-  else if (vy.sida==='inst') { m.innerHTML = vInst(); ritaBilder(); }
+  else if (vy.sida==='inst') { m.innerHTML = vInst(); ritaBilder(); visaVersion(); }
   else if (vy.sida==='hjalp') m.innerHTML = vHjalp();
   else if (vy.sida==='objekt') m.innerHTML = vObjekt();
   else if (vy.sida==='karta' && typeof kartaVisa==='function') kartaVisa(m);
@@ -1870,7 +1870,27 @@ function vInst(){
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><details class="fler" id="bilderDet"${bilderOppen?' open':''}><summary>Visa sparade versioner<span id="bilderAntal"></span></summary><div id="bilder" class="mut">Läser…</div></details></section>
    <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
-   <p class="mut">Fältstöd v25 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <section class="card"><h2>Uppdatera appen</h2><p id="uppdStatus" class="mut" style="margin-top:-4px">Installerad version: <b id="uppdVer">…</b>. Tryck för att hämta den senaste versionen. Dina objekt och data ligger kvar i enheten.</p><div class="row"><button class="pri" data-act="uppdatera">Sök efter uppdatering</button></div></section>
+   <p class="mut">Fältstöd v26 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+}
+// ---- Uppdatera appen: jämför installerad version (cachens namn) med sw.js på servern ----
+const SW_PREFIX = location.pathname.includes('/karta/') ? 'faltstodkarta-v' : 'faltstod-v';
+async function installeradVersion(){ try { const k=(await caches.keys()).filter(n=>n.startsWith(SW_PREFIX)).map(n=>+n.slice(SW_PREFIX.length)).filter(n=>n>0); return k.length?Math.max(...k):null; } catch(e){ return null; } }
+async function visaVersion(){ const el=document.getElementById('uppdVer'); if(!el) return; const v=await installeradVersion(); el.textContent = v ? 'v'+v : 'okänd'; }
+async function uppdateraApp(knapp){
+  const st=document.getElementById('uppdStatus'), visa=t=>{ if(st) st.innerHTML=t; };
+  if (!navigator.onLine) return visa('Ingen nätuppkoppling. Försök igen när du har nät.');
+  if (knapp) knapp.disabled=true;
+  sparaNu(true); // allt sparas i enheten först (uppdateringen rör inte dina data)
+  try {
+    const nu=await installeradVersion();
+    const txt=await (await fetch('sw.js?k='+Date.now(), {cache:'no-store'})).text(), m=txt.match(/VERSION\s*=\s*'[a-z-]*v(\d+)'/), ny=m?+m[1]:null;
+    if (ny && nu && ny<=nu){ visa(`Du har den senaste versionen (v${nu}).`); if(knapp) knapp.disabled=false; return; }
+    visa(`Hämtar ny version${ny?' (v'+ny+')':''}…`);
+    const reg=await navigator.serviceWorker.getRegistration();
+    if (reg){ const klar=new Promise(ok=>{ navigator.serviceWorker.addEventListener('controllerchange', ok, {once:true}); setTimeout(ok, 20000); }); await reg.update(); if (reg.installing || reg.waiting) await klar; }
+    sparaNu(true); location.reload();
+  } catch(e){ visa('Uppdateringen kunde inte hämtas: '+esc(e.message||String(e))+'. Appen fungerar som vanligt.'); if(knapp) knapp.disabled=false; }
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
@@ -2464,7 +2484,7 @@ function avdUnder(a){ const ag=String(a.agoslag||''); return SKOG_AG.includes(ag
 
 // Ägoslag som text på jordbruksblocken: hämtas med WFS för det som syns (bara online, zoom >= 11, högst 300 block, en hämtning åt gången).
 const JBB_TEXT_MINZ=11;
-function jbbAgText(p){ const ks=Object.keys(p||{}); const k=ks.find(k=>/agoslag|ägoslag|markslag|markanv/i.test(k)); let v=k?String(p[k]??''):''; if(!v) return '';
+function jbbAgText(p){ const ks=Object.keys(p||{}); const k=ks.find(k=>/agoslag|ägoslag|markslag|markanv|land_?use|landcover|kategori|crop|grodtyp|grödtyp/i.test(k)); let v=k?String(p[k]??''):''; if(!v) return '';
   const m={AKER:'Åker','ÅKER':'Åker',BETE:'Bete',BETESMARK:'Bete',SLATTERANG:'Slåtteräng','SLÅTTERÄNG':'Slåtteräng'}; const u=v.toUpperCase().replace(/MARK$/,'MARK'); return m[u]||m[u.replace(/MARK$/,'')]||v.charAt(0).toUpperCase()+v.slice(1).toLowerCase(); }
 function jbbPunkt(g){ // geometri från WFS (EPSG:3006). Skydd om axlarna kommer som N,E.
   const sw=c=>c[0]>3e6?[c[1],c[0]]:c; const fix=r=>r.map(sw);
@@ -2479,13 +2499,29 @@ async function jbbTextUppd(){
   const dx=(z[0]-a[0])*0.3, dy=(z[1]-a[1])*0.3, box=[a[0]-dx,a[1]-dy,z[0]+dx,z[1]+dy].map(v=>Math.round(v));
   if (K.jbbHamt) K.jbbHamt.abort(); const ac=K.jbbHamt=new AbortController();
   const spar=localStorage.getItem('faltstodkarta.sksv2.jbb')||'', lag=(spar.split('|')[2])||'senaste_arslager_block';
-  const url='https://epub.sjv.se/inspire/inspire/ows?'+Object.entries({service:'WFS',version:'1.0.0',request:'GetFeature',typeName:lag,srsName:'EPSG:3006',bbox:box.join(','),maxFeatures:300,outputFormat:'application/json'}).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
-  try { const r=await fetch(url,{signal:ac.signal}); const j=await r.json(); if (ac!==K.jbbHamt) return;
-    K.jbbEtik.clearLayers(); K.jbbVy=box; let n=0;
-    for (const f of j.features||[]){ const t=jbbAgText(f.properties); if(!t||!f.geometry) continue; const q=jbbPunkt(f.geometry); if(!q) continue; n++;
-      L.marker(tillLL(q),{interactive:false, icon:L.divIcon({className:'ketikett kjbbtext', html:'<span>'+esc(t)+'</span>', iconSize:[0,0]})}).addTo(K.jbbEtik); }
-    K.jbbFel=false;
-  } catch(e){ if (e.name==='AbortError') return; if(!K.jbbFel){ K.jbbFel=true; ktoast('Ägoslagstexten för jordbruksblocken kunde inte hämtas. Tryck på ett block för att se ägoslaget.'); } }
+  // Flera sätt att fråga GeoServer (WFS-version, lagernamn med/utan arbetsyta). Det som fungerar sparas.
+  const q=o=>'https://epub.sjv.se/inspire/inspire/ows?'+Object.entries(o).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+  const namn=[lag, ...(lag.includes(':')?[lag.split(':').pop()]:['inspire:'+lag])];
+  const varianter=[];
+  for (const n of namn){
+    varianter.push(['10|'+n, ()=>q({service:'WFS',version:'1.0.0',request:'GetFeature',typeName:n,srsName:'EPSG:3006',bbox:box.join(','),maxFeatures:300,outputFormat:'application/json'})]);
+    varianter.push(['20|'+n, ()=>q({service:'WFS',version:'2.0.0',request:'GetFeature',typeNames:n,srsName:'urn:ogc:def:crs:EPSG::3006',bbox:[box[1],box[0],box[3],box[2]].join(',')+',urn:ogc:def:crs:EPSG::3006',count:300,outputFormat:'application/json'})]);
+    varianter.push(['11|'+n, ()=>q({service:'WFS',version:'1.1.0',request:'GetFeature',typeName:n,srsName:'EPSG:3006',bbox:box.join(',')+',EPSG:3006',maxFeatures:300,outputFormat:'json'})]); }
+  const sparV=localStorage.getItem('faltstodkarta.jbbwfs'); varianter.sort((x,y)=>(y[0]===sparV)-(x[0]===sparV));
+  let fel='', j=null;
+  for (const [vid,u] of (K.jbbVid ? varianter.filter(v=>v[0]===K.jbbVid) : varianter)){
+    try { const r=await fetch(u(),{signal:ac.signal}); const t=await r.text(); if (ac!==K.jbbHamt) return;
+      if (!r.ok){ fel='HTTP '+r.status; continue; }
+      try { j=JSON.parse(t); } catch(e){ fel=(t.match(/<(?:ows:)?ExceptionText>([^<]{0,140})/)||t.match(/<ServiceException[^>]*>\s*([^<]{0,140})/)||[,'svaret var inte JSON'])[1].trim(); j=null; continue; }
+      K.jbbVid=vid; localStorage.setItem('faltstodkarta.jbbwfs', vid); break;
+    } catch(e){ if (e.name==='AbortError') return; fel=e.message||'nätverksfel'; } }
+  if (!j){ K.jbbVid=null; if(!K.jbbFel){ K.jbbFel=true; ktoast('Ägoslagstexten för jordbruksblocken kunde inte hämtas ('+fel+'). Tryck på ett block för att se ägoslaget.'); } return; }
+  K.jbbEtik.clearLayers(); K.jbbVy=box; let n=0;
+  const fs=j.features||[];
+  for (const f of fs){ const t=jbbAgText(f.properties); if(!t||!f.geometry) continue; const pq=jbbPunkt(f.geometry); if(!pq) continue; n++;
+    L.marker(tillLL(pq),{interactive:false, icon:L.divIcon({className:'ketikett kjbbtext', html:'<span>'+esc(t)+'</span>', iconSize:[0,0]})}).addTo(K.jbbEtik); }
+  if (fs.length && !n && !K.jbbFaltVarn){ K.jbbFaltVarn=true; ktoast('Jordbruksblocken saknar ägoslagsfält. Fält: '+Object.keys(fs[0].properties||{}).slice(0,10).join(', ')); }
+  K.jbbFel=false;
 }
 
 // Tryck i kartan när jordbruksblocken är tända: fråga Jordbruksverket (GetFeatureInfo) om blocket på punkten.
@@ -2502,6 +2538,30 @@ async function jbbInfo(ll){
       const rader=ag||id ? [ag&&['Ägoslag',p[ag]], id&&['Block',p[id]], ar&&['Areal',p[ar]]].filter(Boolean) : ks.filter(k=>!/geom|shape|fid/i.test(k)).slice(0,6).map(k=>[k,p[k]]);
       return '<b>Jordbruksblock</b><br>'+rader.map(([k,v])=>esc(k)+': <b>'+esc(String(v))+'</b>').join('<br>'); }).join('<hr>'));
   } catch(e){ pop.setContent('Uppgifterna kunde inte läsas direkt i appen. <a href="'+q('text/html')+'" target="_blank" rel="noopener">Öppna blockets uppgifter</a>'); }
+}
+// Tryck i kartan när ett av Skogsstyrelsens vektorlager är tänt (t.ex. avverkningsanmälningar):
+// visar objektets uppgifter, med datumet då anmälan kom in först. ArcGIS REST identify, annars WMS GetFeatureInfo som länk.
+const SKS_INFO=['avv','utf','nyck','nyckS','natv','sump','biot','nva'];
+const datumV=v=>{ if(v==null||v==='') return ''; if(typeof v==='number' && v>1e11) return new Date(v).toLocaleDateString('sv-SE'); const t=String(v); if(/^\d{12,}$/.test(t)) return new Date(+t).toLocaleDateString('sv-SE'); const m=t.match(/^(\d{4}-\d{2}-\d{2})/); if(m) return m[1]; const m2=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m2? m2[3]+'-'+m2[1].padStart(2,'0')+'-'+m2[2].padStart(2,'0') : t; };
+async function sksInfo(ll){
+  if (!navigator.onLine || !K.wmsPa) return; const pa=SKS_INFO.filter(id=>K.wmsPa.includes(id)); if(!pa.length) return;
+  const m=K.karta, sz=m.getSize(), b=m.getBounds(), a=franLL(b.getSouthWest()), z=franLL(b.getNorthEast()), p=franLL(ll), pt=m.latLngToContainerPoint(ll);
+  const pop=L.popup({maxWidth:280, autoPan:false}).setLatLng(ll).setContent('Hämtar uppgifter från Skogsstyrelsen…').openOn(m);
+  const delar=[], lankar=[];
+  for (const id of pa){ const post=WMS_LAGER.find(x=>x[0]===id); if(!post) continue;
+    const spar=(localStorage.getItem('faltstodkarta.sksv2.'+id)||'').split('|'), tj=spar[0]||[].concat(post[2])[0], wms=wmsAdress(tj), rest=wms.replace('/arcgis/services/','/arcgis/rest/services/').replace(/\/W[Mm][Ss]Server$/,'');
+    const q=o=>Object.entries(o).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+    try { const r=await fetch(rest+'/identify?'+q({geometry:p[0].toFixed(1)+','+p[1].toFixed(1), geometryType:'esriGeometryPoint', sr:3006, layers:'visible', tolerance:6, mapExtent:[a[0],a[1],z[0],z[1]].map(x=>x.toFixed(1)).join(','), imageDisplay:sz.x+','+sz.y+',96', returnGeometry:false, f:'json'}));
+      const j=await r.json(); if (j.error) throw new Error(j.error.message||'fel');
+      (j.results||[]).slice(0,4).forEach(x=>{ const at=x.attributes||{}, ks=Object.keys(at).filter(k=>!/^(objectid|fid|shape|shape[._]|globalid|gml_id|st_area|st_length)/i.test(k) && at[k]!=null && at[k]!=='' && at[k]!=='Null');
+        const dk=ks.find(k=>/inkom|inkommen|anm.*dat|registr/i.test(k)) || ks.find(k=>/datum|date|dat$/i.test(k));
+        const rader=(dk?[[id==='avv'?'Inskickad':dk, datumV(at[dk]), 1]]:[]).concat(ks.filter(k=>k!==dk).slice(0,7).map(k=>[k, /datum|date|dat$/i.test(k)?datumV(at[k]):at[k]]));
+        delar.push('<b>'+esc(post[1])+'</b><br>'+rader.map(([k,v,f])=>esc(k)+': '+(f?'<b style="font-size:15px">':'<b>')+esc(String(v))+'</b>').join('<br>')); });
+    } catch(e){ const lag=spar[2]||(post[5]||[])[0]||'0';
+      lankar.push('<a href="'+wms+'?'+q({service:'WMS',request:'GetFeatureInfo',version:'1.3.0',layers:lag,query_layers:lag,styles:'',crs:'EPSG:3006',bbox:[a[1],a[0],z[1],z[0]].join(','),width:sz.x,height:sz.y,i:Math.round(pt.x),j:Math.round(pt.y),info_format:'text/html'})+'" target="_blank" rel="noopener">'+esc(post[1])+'</a>'); } }
+  if (delar.length) pop.setContent(delar.join('<hr>')+(lankar.length?'<hr>Öppna i webbläsaren: '+lankar.join(', '):''));
+  else if (lankar.length) pop.setContent('Uppgifterna kunde inte läsas direkt i appen. Öppna i webbläsaren: '+lankar.join(', '));
+  else m.closePopup(pop);
 }
 const kortV=v=>v.replace(/^https:.*Publikt\//,'');
 async function sksTest(){
@@ -2554,7 +2614,7 @@ function kartaSkapa(m){
     const v=K.etikettVy, sz=karta.getSize(); if (v && v.z===karta.getZoom() && karta.latLngToContainerPoint(v.c).distanceTo(sz.divideBy(2)) < Math.min(sz.x,sz.y)*0.25) return;
     ritaEtiketter(); });
   karta.on('move', ()=>{ if(K.lage==='rita'||K.lage==='andra'||K.lage==='mat') uppdSikte(); if(K.lage==='mat') ritaMat(); if(K.lopande==='sikte') lopandeSikte(); });
-  karta.on('click', e=>{ if(K.lage==='mat'){ matPunkt(fast(franLL(e.latlng))); return; } if(K.lage==='normal') jbbInfo(e.latlng); if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && (K.valdLinje||K.valdText)){ K.valdLinje=null; textKlar(); ritaAvdLager(); ritaEtiketter(); ritaVerktyg(); } });
+  karta.on('click', e=>{ if(K.lage==='mat'){ matPunkt(fast(franLL(e.latlng))); return; } if(K.lage==='normal'){ jbbInfo(e.latlng); sksInfo(e.latlng); } if(K.lage==='rita'){ if(K.tryck) ritaPunkt(fast(franLL(e.latlng))); } else if(K.lage==='normal' && (K.valdAvd||K.valdYta)){ K.valdAvd=null; K.valdYta=null; ritaAvdLager(); ritaVerktyg(); } else if(K.lage==='redigera' && (K.valdLinje||K.valdText)){ K.valdLinje=null; textKlar(); ritaAvdLager(); ritaEtiketter(); ritaVerktyg(); } });
   karta.on('dragstart', ()=>{ if(K.folj){ K.folj=false; gpsKnapp(); vakenUppd(); } });
   osmUppd(); if (K.wmsPa.length) wmsUppd(); if (K.visaFoton) ritaFotoLager();
   { const pn=el.querySelector('.kpanel'), kn=el.querySelector('[data-k="lager"]');
@@ -2707,7 +2767,7 @@ function ritaAvdLager(){
   const r=K.rend, normal=K.lage==='normal';
   K.ytor.forEach(y=>{ const a=y.avd, vald = (a && K.valdAvd===a.id) || K.valdYta===y;
     const pg=L.polygon(geomLL(y.g), {renderer:r, stroke:vald, color:'#fff', weight:2, fillColor:a?avdFarg(a):'#ff1744', fillOpacity: vald?Math.max(K.fyll,0.3)+0.15 : a?K.fyll:Math.max(K.fyll,0.14), interactive:normal});
-    pg.on('click', e=>{ if(K.lage!=='normal') return; L.DomEvent.stopPropagation(e); K.bekr=null; jbbInfo(e.latlng);
+    pg.on('click', e=>{ if(K.lage!=='normal') return; L.DomEvent.stopPropagation(e); K.bekr=null; jbbInfo(e.latlng); sksInfo(e.latlng);
       K.klickYta=y; if (y.avd){ K.valdAvd=y.avd.id; K.valdYta=null; } else { K.valdAvd=null; K.valdYta=y; K.nyNr=nastaNr(); } ritaAvdLager(); ritaVerktyg(); });
     pg.addTo(K.avdGrupp); });
   S.linjer.forEach(l=>{ if (K.lage==='andra' && K.red && K.red.id===l.id) return;
@@ -2879,7 +2939,8 @@ function ritaVerktyg(){
   }
   const harKarta = K.paket.length || S.linjer.length;
   const utan=(K.ytor||[]).filter(y=>!y.avd).length;
-  info.hidden = !!harKarta && !utan;
+  const webb = (K.webbBg && K.webbBg!=='av') || (K.wmsPa||[]).length; // OSM/Google eller WMS visas: rutan behövs inte
+  info.hidden = harKarta ? !utan : !!webb;
   info.innerHTML = harKarta ? `<b>${utan} ytor saknar avd-ID</b> (röda). Tryck på en yta för att ge den ett nummer.` : 'Ingen karta inläst ännu. Tryck på ☰ för att läsa in en fil från datorn (objekt + karta), ortofoto och gränser, eller KML från pcSKOG.';
   v.innerHTML = `<button class="pri" data-k="redigera">Redigera linjer</button><button data-k="nyYta">+ Provyta här</button><button data-k="avdTabell">Avdelningstabell</button><button data-k="mat">📏 Mät</button><button data-k="fyllning" title="Genomskinlighet för ytor">Färg ${K.fyll===0?'av':K.fyll<0.3?'svag':K.fyll<0.5?'normal':'stark'}</button>`;
 }
@@ -4135,6 +4196,7 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <p><b>Flytta till iPad/iPhone.</b> Fyll i fastighet, län och kommun under <b>Avdelningar</b>. Tryck <b>Skicka objekt + karta</b> och skicka zip-filen till enheten (OneDrive, e-post eller AirDrop). På enheten: Karta → ☰ → Välj filer → välj zip-filen. Alla ikryssade kartpaket kommer med, även om ortofoto och gränser lästes in vid olika tillfällen. Objektet, linjerna, gränserna och ortofotot läses in på en gång och fungerar sedan utan nät.</p>
    <p><b>Avd-ID.</b> Tryck på en röd yta. Appen föreslår nästa lediga nummer; ändra med <b>−/+</b> eller skriv in det och tryck <b>Skapa avd</b>. Finns avdelningen redan i listan men utan yta, tryck <b>Koppla till befintlig</b>. Tryck på en avdelning för att byta nummer, öppna den, lägga en provyta, <b>Flytta avd-ID till siktet</b> (om ytan delats) eller <b>Ta bort avd-ID</b>.</p>
    <p><b>Linjetyper.</b> Linjetyperna och deras utseende kommer från pcSKOG:s stilfil, med samma koder. De vanligaste ligger först i listan när du ritar (avdelning, ägoslag, fastighet, bäck/dike, traktorväg, normalväg, allmän väg och stig) och resten under Fler linjetyper. Koden följer med i KML och shape tillbaka till pcSKOG. Forestand-filen tar bara avdelning, ägoslag, fastighet, bäck/dike, traktorväg och normalväg, samt typer som redan fanns i en inläst Forestand-fil.</p>
+   <p><b>Uppgifter i Skogsstyrelsens lager.</b> När till exempel Avverkningsanmälningar är tänt och du har nät kan du trycka i kartan för att se uppgifterna om anmälan, med datumet då den skickades in överst.</p>
    <p><b>Texter och egna kartetiketter.</b> Texter från pcSKOG (ett punktlager med fälten Label, Size och Rotation, som shapefil eller gpkg) visas med samma storlek i meter och samma vridning som i pcSKOG, med texten till höger om punkten. Med <b>Lägg in linjerna i objektet</b> följer texterna med in i objektet och kan ändras. Egna etiketter sätter du under <b>Redigera linjer → + Text</b>: texten hamnar vid siktet, och du väljer storlek (6–30 m), vrider 15° åt gången eller flyttar den. Tryck på en text i redigeringsläget för att ändra den. Texterna följer med i kartutskriften och i exporten som shapefilen pcskog_texter med fälten Label, Size och Rotation, så att de går att läsa in i pcSKOG igen.</p>
    <p><b>Täta punkter och rundningar.</b> När du ritar en ny linje kan du trycka <b>Löpande</b>. Då läggs punkter automatiskt efter siktet medan du drar i kartan, ungefär var 10:e skärmpixel. Zoomar du in blir punkterna tätare och rundningarna mjukare. <b>GPS-spår</b> lägger punkter automatiskt när du går längs gränsen. Det fungerar bara när GPS-noggrannheten är bättre än 20 m. Tryck på knappen igen för att stänga av. Vidhäftningen drar inte längre nya punkter tillbaka mot de närmast föregående, så du kan sätta punkterna så tätt du vill även för hand.</p>
    <p><b>Redigera linjer.</b> Tryck <b>Redigera linjer</b> och sedan <b>Ny linje</b>, välj linjetyp i listan. Flytta kartan så att siktet <b>+</b> ligger rätt och tryck <b>+ Punkt</b> för varje brytpunkt; fingret skymmer då aldrig det du pekar på. Du kan också gå längs gränsen och trycka <b>+ GPS-punkt</b>. <b>Vidhäftning:</b> ringen runt siktet visar sökavståndet; när en befintlig linje eller brytpunkt är inom ringen visas en grön ring och punkten hamnar exakt på den. <b>Börja och sluta på en befintlig linje</b>, så delas ytan. Som i pcSKOG klipps avdelnings-, ägoslags- och fastighetslinjer av där de korsar andra gränslinjer, så att inga ändar sticker in i grannbeståndet; korsningen blir en gemensam brytpunkt. Väg och vattendrag klipps inte. Under ritningen finns <b>Radera sista</b>, <b>Kasta om</b> (fortsätt från början av linjen), <b>Rensa skiss</b> och <b>Linje klar</b>.</p>
@@ -4197,6 +4259,7 @@ document.addEventListener('click', e=>{
   const a=getAvd(), act=b.dataset.act; if(!act) return;
   const tidigare = vy.bekr; vy.bekr=null;
   switch(act){
+    case 'uppdatera': return uppdateraApp(b);
     case 'tillbaka': vy.sida='start'; break;
     case 'nyAvd': { const nr = String(S.avd.reduce((m,x)=>Math.max(m,parseInt(x.nr)||0),0)+1);
       const n={id:ny(),nr,areal:'',agoslag:'1',hkl:'',siArt:'',siArtV:1,terrang:'3',hkJust:'',ungskog:'',tidpAvv:'',anmKoder:'',atgard:'',anm:'',man:{andel:{},dgv:{}},ytor:[tomYta()]};

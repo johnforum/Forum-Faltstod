@@ -567,7 +567,7 @@ function rita(){
   if (vy.sida==='start') m.innerHTML = vStart();
   else if (vy.sida==='avd' && getAvd()) { m.innerHTML = vAvd(); uppdAvd(); }
   else if (vy.sida==='res') m.innerHTML = vRes();
-  else if (vy.sida==='inst') { m.innerHTML = vInst(); ritaBilder(); }
+  else if (vy.sida==='inst') { m.innerHTML = vInst(); ritaBilder(); visaVersion(); }
   else if (vy.sida==='hjalp') m.innerHTML = vHjalp();
   else if (vy.sida==='objekt') m.innerHTML = vObjekt();
   else if (vy.sida==='karta' && typeof kartaVisa==='function') kartaVisa(m);
@@ -742,7 +742,27 @@ function vInst(){
    ${odRuta()}
    <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><details class="fler" id="bilderDet"${bilderOppen?' open':''}><summary>Visa sparade versioner<span id="bilderAntal"></span></summary><div id="bilder" class="mut">Läser…</div></details></section>
    <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
-   <p class="mut">Fältstöd v25 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <section class="card"><h2>Uppdatera appen</h2><p id="uppdStatus" class="mut" style="margin-top:-4px">Installerad version: <b id="uppdVer">…</b>. Tryck för att hämta den senaste versionen. Dina objekt och data ligger kvar i enheten.</p><div class="row"><button class="pri" data-act="uppdatera">Sök efter uppdatering</button></div></section>
+   <p class="mut">Fältstöd v26 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+}
+// ---- Uppdatera appen: jämför installerad version (cachens namn) med sw.js på servern ----
+const SW_PREFIX = location.pathname.includes('/karta/') ? 'faltstodkarta-v' : 'faltstod-v';
+async function installeradVersion(){ try { const k=(await caches.keys()).filter(n=>n.startsWith(SW_PREFIX)).map(n=>+n.slice(SW_PREFIX.length)).filter(n=>n>0); return k.length?Math.max(...k):null; } catch(e){ return null; } }
+async function visaVersion(){ const el=document.getElementById('uppdVer'); if(!el) return; const v=await installeradVersion(); el.textContent = v ? 'v'+v : 'okänd'; }
+async function uppdateraApp(knapp){
+  const st=document.getElementById('uppdStatus'), visa=t=>{ if(st) st.innerHTML=t; };
+  if (!navigator.onLine) return visa('Ingen nätuppkoppling. Försök igen när du har nät.');
+  if (knapp) knapp.disabled=true;
+  sparaNu(true); // allt sparas i enheten först (uppdateringen rör inte dina data)
+  try {
+    const nu=await installeradVersion();
+    const txt=await (await fetch('sw.js?k='+Date.now(), {cache:'no-store'})).text(), m=txt.match(/VERSION\s*=\s*'[a-z-]*v(\d+)'/), ny=m?+m[1]:null;
+    if (ny && nu && ny<=nu){ visa(`Du har den senaste versionen (v${nu}).`); if(knapp) knapp.disabled=false; return; }
+    visa(`Hämtar ny version${ny?' (v'+ny+')':''}…`);
+    const reg=await navigator.serviceWorker.getRegistration();
+    if (reg){ const klar=new Promise(ok=>{ navigator.serviceWorker.addEventListener('controllerchange', ok, {once:true}); setTimeout(ok, 20000); }); await reg.update(); if (reg.installing || reg.waiting) await klar; }
+    sparaNu(true); location.reload();
+  } catch(e){ visa('Uppdateringen kunde inte hämtas: '+esc(e.message||String(e))+'. Appen fungerar som vanligt.'); if(knapp) knapp.disabled=false; }
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
@@ -1178,6 +1198,7 @@ document.addEventListener('click', e=>{
   const a=getAvd(), act=b.dataset.act; if(!act) return;
   const tidigare = vy.bekr; vy.bekr=null;
   switch(act){
+    case 'uppdatera': return uppdateraApp(b);
     case 'tillbaka': vy.sida='start'; break;
     case 'nyAvd': { const nr = String(S.avd.reduce((m,x)=>Math.max(m,parseInt(x.nr)||0),0)+1);
       const n={id:ny(),nr,areal:'',agoslag:'1',hkl:'',siArt:'',siArtV:1,terrang:'3',hkJust:'',ungskog:'',tidpAvv:'',anmKoder:'',atgard:'',anm:'',man:{andel:{},dgv:{}},ytor:[tomYta()]};
