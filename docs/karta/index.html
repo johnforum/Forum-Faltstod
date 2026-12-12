@@ -2493,7 +2493,7 @@ function jbbPunkt(g){ // geometri från WFS (EPSG:3006). Skydd om axlarna kommer
 async function jbbTextUppd(){
   if (!K) return; const pa=navigator.onLine && K.wmsPa.includes('jbb') && K.jbbText!==false && K.karta.getZoom()>=JBB_TEXT_MINZ;
   if (!K.jbbEtik) K.jbbEtik=L.layerGroup().addTo(K.karta);
-  if (!pa){ K.jbbEtik.clearLayers(); K.jbbVy=null; return; }
+  if (!pa || K.jbbStopp){ K.jbbEtik.clearLayers(); K.jbbVy=null; return; }
   const b=K.karta.getBounds(), a=franLL(b.getSouthWest()), z=franLL(b.getNorthEast());
   if (K.jbbVy && a[0]>=K.jbbVy[0] && a[1]>=K.jbbVy[1] && z[0]<=K.jbbVy[2] && z[1]<=K.jbbVy[3]) return; // redan hämtat för en större yta
   const dx=(z[0]-a[0])*0.3, dy=(z[1]-a[1])*0.3, box=[a[0]-dx,a[1]-dy,z[0]+dx,z[1]+dy].map(v=>Math.round(v));
@@ -2514,8 +2514,8 @@ async function jbbTextUppd(){
       if (!r.ok){ fel='HTTP '+r.status; continue; }
       try { j=JSON.parse(t); } catch(e){ fel=(t.match(/<(?:ows:)?ExceptionText>([^<]{0,140})/)||t.match(/<ServiceException[^>]*>\s*([^<]{0,140})/)||[,'svaret var inte JSON'])[1].trim(); j=null; continue; }
       K.jbbVid=vid; localStorage.setItem('faltstodkarta.jbbwfs', vid); break;
-    } catch(e){ if (e.name==='AbortError') return; fel=e.message||'nätverksfel'; } }
-  if (!j){ K.jbbVid=null; if(!K.jbbFel){ K.jbbFel=true; ktoast('Ägoslagstexten för jordbruksblocken kunde inte hämtas ('+fel+'). Tryck på ett block för att se ägoslaget.'); } return; }
+    } catch(e){ if (e.name==='AbortError') return; fel=e.message||'nätverksfel'; if (e instanceof TypeError) break; } }
+  if (!j){ K.jbbVid=null; if(!K.jbbFel){ K.jbbFel=true; ktoast(/load failed|failed to fetch|networkerror/i.test(fel) ? 'Jordbruksverket tillåter inte att appen hämtar ägoslagen direkt. Läs in jordbruksblocken som fil i kartpaketet (se ?-hjälpen), så visas ägoslaget även utan nät.' : 'Ägoslagstexten för jordbruksblocken kunde inte hämtas ('+fel+').'); } if (/load failed|failed to fetch|networkerror/i.test(fel)) K.jbbStopp=true; return; }
   K.jbbEtik.clearLayers(); K.jbbVy=box; let n=0;
   const fs=j.features||[];
   for (const f of fs){ const t=jbbAgText(f.properties); if(!t||!f.geometry) continue; const pq=jbbPunkt(f.geometry); if(!pq) continue; n++;
@@ -2647,7 +2647,7 @@ async function laddaPaket(){
       const tema=l.roll==='tema';
       l.obj.forEach(o=>{ const ll=geomLL(o.g); const st={renderer:K.rend, color:l.farg, weight:l.roll==='avd'||tema?2.5:2, fill:tema, fillColor:l.farg, fillOpacity:0.22, interactive:false, dashArray:l.roll==='avd'?'6 4':null};
         if (o.g.type.includes('Polygon')) L.polygon(ll, st).addTo(g); else if (o.g.type.includes('Line')) L.polyline(ll, st).addTo(g); else (o.g.type==='Point'?[ll]:ll).forEach(q=>L.circleMarker(q,{renderer:K.rend,radius:4,color:l.farg,interactive:false}).addTo(g)); });
-      g._etikett = l.etikett ? l.obj.filter(o=>o.p && o.p[l.etikett]!=null && o.p[l.etikett]!=='').map(o=>({ll:tillLL(etikettPunkt(o.g)), t:String(o.p[l.etikett])})) : [];
+      g._etikett = l.etikett ? l.obj.filter(o=>o.p && o.p[l.etikett]!=null && o.p[l.etikett]!=='').map(o=>({ll:tillLL(etikettPunkt(o.g)), t:/agoslag|ägoslag/i.test(l.etikett)?jbbAgText({agoslag:o.p[l.etikett]}):String(o.p[l.etikett])})) : [];
       g._lager=l; lager.push(g); });
     K.lagerPaket[p.id]=lager;
   });
@@ -3347,7 +3347,7 @@ async function visaPanel(){
    <div class="row"><button class="pri" data-k="sparaPaket" data-obj="1">Skicka objekt + karta</button><button data-k="sparaPaket">Bara kartan</button></div>`:''}
    <h3>Läs in</h3>
    <p class="mut" style="margin-top:0">Välj ett <b>kartpaket</b> (.zip som skapats i Fältstöd), eller förbered ett nytt från <b>ortofoto</b> (.tif, gärna med .tfw) och <b>gränser</b> (shapefil: .shp + .dbf + .prj, eller .gpkg). Markera alla filer på en gång. Gör det helst på datorn och skicka sedan paketet till iPad/iPhone.</p>
-   <label class="kfilknapp"><span>Välj filer…</span><input type="file" multiple data-kf="filer" hidden accept=".zip,.xml,.kml,.kmz,.tif,.tiff,.tfw,.jpg,.jpeg,.jgw,.png,.pgw,.wld,.shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json"></label>
+   <label class="kfilknapp"><span>Välj filer…</span><input type="file" multiple data-kf="filer" hidden></label>
    <h3>Ritverktyg</h3><div class="grid"><div><label for="k-fast">Vidhäftning (sökavstånd)</label><select id="k-fast" data-kf="fast">${[['av','Av'],['liten','Nära (6 px)'],['normal','Normalt (12 px)'],['stor','Långt (24 px)']].map(([v,t])=>`<option value="${v}" ${K.fastLage===v?'selected':''}>${t}</option>`).join('')}</select></div></div>
    <label class="row" style="margin:8px 0 0;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="tryck" ${K.tryck?'checked':''} style="width:22px;min-height:22px"> Sätt punkter även genom att trycka direkt i kartan (bra med mus, mindre noggrant med finger)</label>
    <h3>Etiketter</h3><label class="row" style="margin:0 0 4px;color:var(--ink);font-size:16px"><input type="checkbox" data-kf="etikag" ${K.etikAg!==false?'checked':''} style="width:22px;min-height:22px"> Visa huggningsklass (skog) eller ägoslag (övrig mark) under avd-nr</label>
@@ -3449,7 +3449,7 @@ function vektorLager(namn, obj, prj, falt, kml){
   const labF = typ==='punkt' && falt.find(f=>/^label$/i.test(f));
   if (labF) return {namn, typ, sys, obj:o2, falt, med:true, roll:'text', textF:{t:labF, s:falt.find(f=>/^size$/i.test(f))||'', r:falt.find(f=>/^rotation$/i.test(f))||''}, avdFalt:'', etikett:'', farg:null};
   if (typ==='linje') return {namn, typ, sys, obj:o2, falt, med:true, farg:(obj.find(o=>o.farg)||{}).farg||null, roll: kml && kod==null && !/avdelning|ägoslag/i.test(namn) ? 'tema' : 'grans', avdFalt:'', etikett:'', kod, ltyp, ytorAv: kod!=null || /avdelning|ägoslag/i.test(namn)};
-  const etikett = falt.find(f=>/beteckn|fastighet|fastbet|^fbet|^namn$|^name$/i.test(f)) || (typ==='yta'?avdFalt:'') || '';
+  const etikett = falt.find(f=>/^(agoslag|ägoslag|agoslagstyp)$/i.test(f)) || falt.find(f=>/beteckn|fastighet|fastbet|^fbet|^namn$|^name$/i.test(f)) || (typ==='yta'?avdFalt:'') || '';
   const farg=(obj.find(o=>o.farg)||{}).farg||null;
   return {namn, typ, sys, obj:o2, falt, med:true, roll: typ==='yta' && avdFalt && (kml || /avd|best/i.test(namn)) ? 'avd' : kml ? 'tema' : 'grans', avdFalt, etikett, farg};
 }
@@ -3517,7 +3517,7 @@ function visaForbered(){
      <div><label>Avdelningsnummer i fält</label><select data-kv="avdFalt" data-i="${i}"><option value="">–</option>${v.falt.map(f=>`<option ${f===v.avdFalt?'selected':''}>${esc(f)}</option>`).join('')}</select></div>
      <div><label>Etikett</label><select data-kv="etikett" data-i="${i}"><option value="">Ingen</option>${v.falt.map(f=>`<option ${f===v.etikett?'selected':''}>${esc(f)}</option>`).join('')}</select></div></div></div>`;
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Förbered kartpaket</h2><button data-k="lager">Avbryt</button></div>
-   <div class="row" style="margin:8px 0"><label class="kfilknapp"><span>+ Lägg till fler filer…</span><input type="file" multiple data-kf="filerTill" hidden accept=".zip,.xml,.kml,.kmz,.tif,.tiff,.tfw,.jpg,.jpeg,.jgw,.png,.pgw,.wld,.shp,.shx,.dbf,.prj,.cpg,.gpkg,.geojson,.json"></label><span class="mut">Ortofoto och gränser kan väljas var för sig, från olika mappar. Det du redan valt finns kvar.</span></div>
+   <div class="row" style="margin:8px 0"><label class="kfilknapp"><span>+ Lägg till fler filer…</span><input type="file" multiple data-kf="filerTill" hidden></label><span class="mut">Ortofoto och gränser kan väljas var för sig, från olika mappar. Det du redan valt finns kvar.</span></div>
    ${(F.fs||[]).map((d,i)=>`<h3>pcSKOG-plan (Forestand)</h3><div class="kpaket"><b>${esc(d.namn||'Plan')}</b><div class="mut">${d.avd.length} avdelningar, ${d.linjer.length} linjer</div><div class="row" style="margin-top:6px">${d.inlast?'<span class="kfastok">✓ Inläst i objektet</span>':`<button class="pri" data-k="fsIn" data-i="${i}">Läs in avdelningar och linjer i objektet</button>`}</div></div>`).join('')}
    ${F.fel.length?`<div class="msgs">${F.fel.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:''}
    <h3>Ortofoto (${F.raster.length})</h3>${F.raster.length>4?`<p class="mut" style="margin-top:0">${F.raster.length} ortofotorutor blir ett kartpaket. I kartan läses bara de rutor som syns.</p>`:''}${F.raster.slice(0,4).map(r=>`<div class="mut">${esc(r.namn)} · ${r.bredd}×${r.hojd} px · ${fmt(r.res,2)} m/pixel · ${mb(r.storlek)}</div>`).join('')+(F.raster.length>4?`<div class="mut">… och ${F.raster.length-4} till (${mb(F.raster.reduce((t,r)=>t+r.storlek,0))} totalt)</div>`:'')||'<p class="mut">Inget ortofoto valt.</p>'}
@@ -4196,6 +4196,7 @@ function kartaHjalp(st){ return st('8. Karta: ortofoto, linjer, avdelningar och 
    <p><b>Flytta till iPad/iPhone.</b> Fyll i fastighet, län och kommun under <b>Avdelningar</b>. Tryck <b>Skicka objekt + karta</b> och skicka zip-filen till enheten (OneDrive, e-post eller AirDrop). På enheten: Karta → ☰ → Välj filer → välj zip-filen. Alla ikryssade kartpaket kommer med, även om ortofoto och gränser lästes in vid olika tillfällen. Objektet, linjerna, gränserna och ortofotot läses in på en gång och fungerar sedan utan nät.</p>
    <p><b>Avd-ID.</b> Tryck på en röd yta. Appen föreslår nästa lediga nummer; ändra med <b>−/+</b> eller skriv in det och tryck <b>Skapa avd</b>. Finns avdelningen redan i listan men utan yta, tryck <b>Koppla till befintlig</b>. Tryck på en avdelning för att byta nummer, öppna den, lägga en provyta, <b>Flytta avd-ID till siktet</b> (om ytan delats) eller <b>Ta bort avd-ID</b>.</p>
    <p><b>Linjetyper.</b> Linjetyperna och deras utseende kommer från pcSKOG:s stilfil, med samma koder. De vanligaste ligger först i listan när du ritar (avdelning, ägoslag, fastighet, bäck/dike, traktorväg, normalväg, allmän väg och stig) och resten under Fler linjetyper. Koden följer med i KML och shape tillbaka till pcSKOG. Forestand-filen tar bara avdelning, ägoslag, fastighet, bäck/dike, traktorväg och normalväg, samt typer som redan fanns i en inläst Forestand-fil.</p>
+   <p><b>Jordbruksblock med ägoslag som fil.</b> Jordbruksverkets server tillåter inte att appen läser ägoslagen direkt. Gör så här i QGIS: lägg till Jordbruksverkets WFS (https://epub.sjv.se/inspire/inspire/ows, lagret senaste_arslager_block), välj blocken runt objektet och spara dem som gpkg eller shape. Läs in filen i Förbered tillsammans med ortofotot. Har filen ett fält som heter ägoslag (agoslag) blir det etikett automatiskt, och texten visas på blocken även utan nät.</p>
    <p><b>Uppgifter i Skogsstyrelsens lager.</b> När till exempel Avverkningsanmälningar är tänt och du har nät kan du trycka i kartan för att se uppgifterna om anmälan, med datumet då den skickades in överst.</p>
    <p><b>Texter och egna kartetiketter.</b> Texter från pcSKOG (ett punktlager med fälten Label, Size och Rotation, som shapefil eller gpkg) visas med samma storlek i meter och samma vridning som i pcSKOG, med texten till höger om punkten. Med <b>Lägg in linjerna i objektet</b> följer texterna med in i objektet och kan ändras. Egna etiketter sätter du under <b>Redigera linjer → + Text</b>: texten hamnar vid siktet, och du väljer storlek (6–30 m), vrider 15° åt gången eller flyttar den. Tryck på en text i redigeringsläget för att ändra den. Texterna följer med i kartutskriften och i exporten som shapefilen pcskog_texter med fälten Label, Size och Rotation, så att de går att läsa in i pcSKOG igen.</p>
    <p><b>Täta punkter och rundningar.</b> När du ritar en ny linje kan du trycka <b>Löpande</b>. Då läggs punkter automatiskt efter siktet medan du drar i kartan, ungefär var 10:e skärmpixel. Zoomar du in blir punkterna tätare och rundningarna mjukare. <b>GPS-spår</b> lägger punkter automatiskt när du går längs gränsen. Det fungerar bara när GPS-noggrannheten är bättre än 20 m. Tryck på knappen igen för att stänga av. Vidhäftningen drar inte längre nya punkter tillbaka mot de närmast föregående, så du kan sätta punkterna så tätt du vill även för hand.</p>
