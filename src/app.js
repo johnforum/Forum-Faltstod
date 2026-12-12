@@ -378,9 +378,9 @@ function vInst(){
    <section class="card"><h2>Säkerhetskopia</h2><p class="mut" style="margin-top:-4px">Data sparas vid varje ändring på två ställen i enheten. Skyddad lagring: <b id="skyddad">${skyddad===true?'ja':skyddad===false?'nej (installera appen på hemskärmen)':'kontrolleras…'}</b>. Senaste kopia som lämnat enheten: <b>${S.senastKopia?esc(new Date(S.senastKopia).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'})):'ingen'}</b>.</p>
    <div class="row"><button class="pri" data-act="dela">Dela kopia (e-post, OneDrive…)</button><button data-act="backup">Ladda ner kopia</button><label class="row" style="margin:0"><span style="display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1.5px solid var(--line);border-radius:8px;color:var(--ink);font-size:16px;cursor:pointer">Läs in säkerhetskopia</span><input type="file" accept=".json,application/json" data-act-file="import" hidden></label></div></section>
    ${odRuta()}
-   <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><div id="bilder" class="mut">Läser…</div></section>
+   <section class="card"><h2>Återställ tidigare version</h2><p class="mut" style="margin-top:-4px">Appen sparar automatiskt de senaste 60 versionerna i enheten: var 5:e minut när du arbetar, när appen öppnas och före varje borttagning eller inläsning. När du återställer sparas nuvarande läge först, så inget försvinner.</p><details class="fler" id="bilderDet"${bilderOppen?' open':''}><summary>Visa sparade versioner<span id="bilderAntal"></span></summary><div id="bilder" class="mut">Läser…</div></details></section>
    <section class="card"><h2>Objekt</h2><p class="mut" style="margin-top:-4px">Du kan ha flera objekt i appen och byta mellan dem. Säkerhetskopian innehåller alla objekt.</p><div class="row"><button class="pri" data-act="nyttObjekt">+ Nytt objekt</button><button data-go="objekt">Byt objekt</button>${bekrKnapp('rensa','Ta bort det här objektet')}</div></section>
-   <p class="mut">Fältstöd v23 · fungerar utan nät när sidan har öppnats en gång.</p>`;
+   <p class="mut">Fältstöd v24 · fungerar utan nät när sidan har öppnats en gång.</p>`;
 }
 
 function korningText(v){ if(!v) return 'Län-länsdel-löpnummer/version'; const k=tolkaKorning(v); return k ? 'Filer: D'+k.nr+'.'+k.ver+'A och .'+k.ver+'E' : 'Skriv som i BM-win, t.ex. 14-6-0002/00'; }
@@ -697,9 +697,13 @@ function delaKopia(){
     navigator.share({files:[fil], title:'Fältstöd säkerhetskopia', text:allaObjekt().map(o=>(o.objekt.fastighet||'Utan namn')+' ('+sammanfatta(o)+')').join(', ')}).then(kopiaKlar).catch(e=>{ if(e && e.name!=='AbortError') toast('Delningen misslyckades – använd Ladda ner kopia.'); });
   } else { ladda(namn, kopiaText(), 'json').then(ok=>{ if(ok){ kopiaKlar(); toast('Delning stöds inte här – kopian laddades ner i stället.'); } }); }
 }
+// Listan med versioner är ihopfälld som standard (rullgardin) så att man slipper skrolla förbi den.
+let bilderOppen=false;
+document.addEventListener('toggle', e=>{ if(e.target && e.target.id==='bilderDet') bilderOppen=e.target.open; }, true);
 function ritaBilder(){
   const el=document.getElementById('bilder'); if(!el) return;
   hamtaBilder().then(b=>{ if(!document.getElementById('bilder')) return;
+    const an=document.getElementById('bilderAntal'); if(an) an.textContent=' ('+Math.min(b.length,60)+' st)';
     el.innerHTML = b.length ? b.slice(0,60).map(x=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0"><span>${esc(new Date(x.t).toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'}))} · ${esc(x.sammanfattning)}<br><small>${esc(x.orsak)}</small></span><button data-bild="${x.id}">Återställ</button></div>`).join('') : 'Inga sparade versioner ännu.'; });
 }
 
